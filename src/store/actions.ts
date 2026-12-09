@@ -1,5 +1,5 @@
 import {store, KEYS, chatMsgKey} from '../storage';
-import {SystemInfo, Member, MemberGroup, HistoryEntry, JournalEntry, JournalTemplate, ShareSettings, AppSettings, NoteboardEntry, Relationship, allFrontMemberIds, ChatChannel, ChatCategory, ChatMessage, PlannerData, FrontState, FrontTier, FrontTierKey, MemberSortMode, FrontSortMode, closeOpenFrontEntry, frontTiersWith, frontTiersWithout, pruneFrontOfGone, frontOfKnown, tierOfKnown, detailChangeEntries, frontToHistoryEntry, tierDetailChanges, withMemberSince, computeFrontUpdate, mergeTags, findSelfMember, newSelfMember, upsertById} from '../utils';
+import {SystemInfo, Member, MemberGroup, HistoryEntry, JournalEntry, JournalTemplate, ShareSettings, AppSettings, NoteboardEntry, Relationship, allFrontMemberIds, ChatChannel, ChatCategory, ChatMessage, PlannerData, FrontState, FrontTier, FrontTierKey, MemberSortMode, FrontSortMode, closeOpenFrontEntry, frontTiersWith, frontTiersWithout, pruneFrontOfGone, frontOfKnown, tierOfKnown, frontGpsPlaces, frontWithoutGpsPlaces, tierGpsPlace, withGpsMark, withoutGpsPlace, detailChangeEntries, frontToHistoryEntry, tierDetailChanges, withMemberSince, computeFrontUpdate, mergeTags, findSelfMember, newSelfMember, setDateOrder, upsertById} from '../utils';
 import i18n, {changeLanguage} from '../i18n/i18n';
 import {getGPSLocation} from '../utils/gpsLocation';
 import {requestGPSPermission, requestFilesPermission} from '../utils/permissions';
@@ -10,6 +10,7 @@ import {LIGHT_PALETTE} from '../theme';
 import {deleteAvatar} from '../utils/mediaUtils';
 import {migrateInlineChatMedia, rebaseChatMessageMedia} from '../utils/mediaMigrations';
 import {reschedulePlannerNotifications} from '../services/reminders';
+import {stampSettings} from '../sync/settingsMerge';
 import {mailCountsFor} from '../mailbox/mailbox';
 import {useAppStore} from './appStore';
 
@@ -64,7 +65,7 @@ export const saveHistory = async (d: HistoryEntry[]) => {
   setHistory(d); await store.set(KEYS.history, d);
 };
 
-const saveJournal = async (d: JournalEntry[]) => {
+export const saveJournal = async (d: JournalEntry[]) => {
   const {loaded, setJournal} = useAppStore.getState();
   if (!loaded && d.length === 0) return;
   setJournal(d); await store.set(KEYS.journal, d);
@@ -122,29 +123,58 @@ export const savePlanner = async (d: PlannerData) => {
 export const selectPalette = async (id: string) => {
   const {appSettings, setActivePaletteId, setAppSettings} = useAppStore.getState();
   setActivePaletteId(id);
-  const updated = {...appSettings, activePaletteId: id, lightMode: id === LIGHT_PALETTE.id};
+  const updated = stampSettings(appSettings, {...appSettings, activePaletteId: id, lightMode: id === LIGHT_PALETTE.id});
   setAppSettings(updated);
   await store.set(KEYS.settings, updated);
   await store.set(KEYS.lightMode, id === LIGHT_PALETTE.id);
 };
 
-const updateLastLocation = async (loc: string | undefined) => {
+const markLastLocationGps = async (fromGps: boolean) => {
+  const {lastLocationGps, setLastLocationGps} = useAppStore.getState();
+  if (fromGps === lastLocationGps) return;
+  setLastLocationGps(fromGps);
+  if (fromGps) await store.set(KEYS.lastLocationGps, true);
+  else await store.remove(KEYS.lastLocationGps);
+};
+
+const updateLastLocation = async (loc: string | undefined, fromGps = false) => {
   const {setLastKnownLocation} = useAppStore.getState();
-  if (loc) { setLastKnownLocation(loc); await store.set(KEYS.lastLocation, loc); }
+  if (!loc) return;
+  setLastKnownLocation(loc);
+  await store.set(KEYS.lastLocation, loc);
+  await markLastLocationGps(fromGps);
 };
 
 const clearLastLocation = async () => {
   const {setLastKnownLocation} = useAppStore.getState();
   setLastKnownLocation(undefined);
   await store.remove(KEYS.lastLocation);
+  await markLastLocationGps(false);
 };
 
-const maybeGPS = async (manualLocation?: string): Promise<string | undefined> => {
-  const {appSettings} = useAppStore.getState();
+const knownGpsPlaces = (): Set<string> => {
+  const {front, lastKnownLocation, lastLocationGps} = useAppStore.getState();
+  const places = frontGpsPlaces(front);
+  if (lastLocationGps && lastKnownLocation) places.add(lastKnownLocation);
+  return places;
+};
+
+const resolvePrimaryLocation = async (manualLocation?: string): Promise<{place?: string; gps: boolean}> => {
   const loc = manualLocation?.trim() || undefined;
-  if (loc) return loc;
-  if (appSettings.gpsEnabled) { const gps = await getGPSLocation(); return gps || undefined; }
-  return undefined;
+  if (loc) return {place: loc, gps: knownGpsPlaces().has(loc)};
+  if (!useAppStore.getState().appSettings.gpsEnabled) return {gps: false};
+  const gps = (await getGPSLocation()) || undefined;
+  return {place: gps, gps: !!gps};
+};
+
+const dropGpsPlaces = async () => {
+  const {front, setFront, lastLocationGps} = useAppStore.getState();
+  if (frontGpsPlaces(front).size > 0) {
+    const next = frontWithoutGpsPlaces(front);
+    setFront(next);
+    await store.set(KEYS.front, next);
+  }
+  if (lastLocationGps) await clearLastLocation();
 };
 
 const frontMail = new Emitter<[names: string]>('front');
@@ -152,11 +182,15 @@ const frontMail = new Emitter<[names: string]>('front');
 export const onFrontersHaveMail = (fn: (names: string) => void): (() => void) => frontMail.on(fn);
 
 export const updateFront = async (primary: FrontTier, coFront: FrontTier, coConscious: FrontTier) => {
+  const gpsPlaces = knownGpsPlaces();
   const {front, history, members, appSettings, setFront} = useAppStore.getState();
   const now = Date.now();
   const known = new Set(members.map(m => m.id));
-  const nextPrimary = tierOfKnown(primary, known);
-  const {front: finalFront, history: newHistory} = computeFrontUpdate(frontOfKnown(front, known), history, nextPrimary, tierOfKnown(coFront, known), tierOfKnown(coConscious, known), now);
+  const gpsOn = appSettings.gpsEnabled;
+  const marked = withGpsMark(tierOfKnown(primary, known), gpsPlaces);
+  const nextPrimary = gpsOn ? marked : withoutGpsPlace(marked);
+  const prevFront = frontOfKnown(gpsOn ? front : frontWithoutGpsPlaces(front), known);
+  const {front: finalFront, history: newHistory} = computeFrontUpdate(prevFront, history, nextPrimary, tierOfKnown(coFront, known), tierOfKnown(coConscious, known), now);
   const explicitLocation = nextPrimary.memberIds.length > 0 ? (nextPrimary.location?.trim() || undefined) : undefined;
 
   setFront(finalFront);
@@ -180,37 +214,38 @@ export const updateFront = async (primary: FrontTier, coFront: FrontTier, coCons
     }
   }
 
-  if (finalFront && appSettings.gpsEnabled && !explicitLocation) {
+  if (finalFront && gpsOn && !explicitLocation) {
     try {
       const gpsLocation = await getGPSLocation();
       const live = useAppStore.getState().front;
       if (gpsLocation && live && live.startTime === finalFront.startTime && !live.primary.location?.trim()) {
-        const patched: FrontState = {...live, primary: {...live.primary, location: gpsLocation}};
+        const patched: FrontState = {...live, primary: {...live.primary, location: gpsLocation, gpsLocation}};
         useAppStore.getState().setFront(patched);
         await store.set(KEYS.front, patched);
-        await updateLastLocation(gpsLocation);
+        await updateLastLocation(gpsLocation, true);
       }
     } catch (e) { log.error('store', 'GPS post-save error:', e); }
   } else if (explicitLocation) {
-    await updateLastLocation(explicitLocation);
+    await updateLastLocation(explicitLocation, tierGpsPlace(nextPrimary) === explicitLocation);
   } else if (finalFront) {
     await clearLastLocation();
   }
 };
 
 export const updateFrontDetails = async (tier: FrontTierKey, mood?: string, location?: string, note?: string, energyLevel?: number) => {
-  const resolvedLocation = tier === 'primary' ? await maybeGPS(location) : location;
-  const {front, history, setFront} = useAppStore.getState();
+  const resolved = tier === 'primary' ? await resolvePrimaryLocation(location) : {place: location, gps: false};
+  const {front, history, setFront, appSettings} = useAppStore.getState();
   if (!front) return;
   const now = Date.now();
+  const resolvedLocation = resolved.gps && !appSettings.gpsEnabled ? undefined : resolved.place;
   const tierData = front[tier];
-  const updatedTier = {...tierData, mood, location: resolvedLocation, note: note ?? tierData.note, energyLevel};
+  const updatedTier = {...tierData, mood, location: resolvedLocation, gpsLocation: resolved.gps ? resolvedLocation : undefined, note: note ?? tierData.note, energyLevel};
   const changed = tierDetailChanges(tierData, updatedTier);
   const segment = changed.mood || changed.location;
   const updated = segment ? {...front, [tier]: updatedTier, startTime: now} : {...front, [tier]: updatedTier};
   setFront(updated); await store.set(KEYS.front, updated);
   if (tier === 'primary') {
-    if (resolvedLocation) await updateLastLocation(resolvedLocation);
+    if (resolvedLocation) await updateLastLocation(resolvedLocation, resolved.gps);
     else await clearLastLocation();
   }
   const extras = detailChangeEntries(updated, changed, now, tier);
@@ -305,13 +340,17 @@ export const addJournalEntry = async (e: JournalEntry) => {
   return saveJournal([e, ...journal]);
 };
 
-export const saveAppSettings = async (d: AppSettings) => {
+export const saveAppSettings = async (s: AppSettings) => {
   const {appSettings, setAppSettings} = useAppStore.getState();
+  const d = stampSettings(appSettings, s);
   const gpsJustEnabled = d.gpsEnabled && !appSettings.gpsEnabled;
+  const gpsJustDisabled = !d.gpsEnabled && appSettings.gpsEnabled;
   const filesJustEnabled = d.filesEnabled && !appSettings.filesEnabled;
+  setDateOrder(d.dateOrder);
   setAppSettings(d);
   await store.set(KEYS.settings, d);
   if (d.language) { changeLanguage(d.language); await store.set(KEYS.language, d.language); }
+  if (gpsJustDisabled) await dropGpsPlaces();
   if (gpsJustEnabled) { await requestGPSPermission(); }
   if (filesJustEnabled) { await requestFilesPermission(); }
 };
@@ -349,7 +388,9 @@ export const completeSetup = async ({name, description, singlet}: {name: string;
 
 export const loadLastLocation = async (): Promise<void> => {
   const loc = await store.get<string>(KEYS.lastLocation);
-  if (loc) useAppStore.getState().setLastKnownLocation(loc);
+  if (!loc) return;
+  useAppStore.getState().setLastKnownLocation(loc);
+  useAppStore.getState().setLastLocationGps(!!(await store.get<boolean>(KEYS.lastLocationGps, false)));
 };
 
 export const applyFrontState = async (f: FrontState | null, since?: number) => {
@@ -362,7 +403,7 @@ export const applyFrontState = async (f: FrontState | null, since?: number) => {
 
 const patchAppSettings = async (patch: Partial<AppSettings>) => {
   const {appSettings, setAppSettings} = useAppStore.getState();
-  const next = {...appSettings, ...patch}; setAppSettings(next); await store.set(KEYS.settings, next);
+  const next = stampSettings(appSettings, {...appSettings, ...patch}); setAppSettings(next); await store.set(KEYS.settings, next);
 };
 
 export const saveMemberListFields = (next: NonNullable<AppSettings['memberListFields']>) => patchAppSettings({memberListFields: next});

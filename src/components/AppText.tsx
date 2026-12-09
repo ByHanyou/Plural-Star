@@ -2,6 +2,7 @@ import React from 'react';
 import {Text as RNText, TextInput as RNTextInput, TextProps, TextInputProps, StyleSheet, Platform} from 'react-native';
 import type {StyleProp, TextStyle} from 'react-native';
 import {DYSLEXIC_FONT, resolveFontVariant} from '../theme';
+import {genderSignsAsEmoji} from '../utils/text';
 
 let _family: string | null = null;
 export const setAppTextFont = (family: string | null) => { _family = family; };
@@ -61,6 +62,15 @@ const appStyle = (style: StyleProp<TextStyle>): StyleProp<TextStyle> => {
   return buildCustomStyle(style, _family);
 };
 
-export const Text = React.forwardRef<RNText, TextProps>(({style, ...rest}, ref) => <RNText ref={ref} style={appStyle(style)} {...rest} />);
+const hasBareSign = (c: React.ReactNode): boolean =>
+  typeof c === 'string' ? genderSignsAsEmoji(c) !== c : Array.isArray(c) && c.some(hasBareSign);
+
+const emojiChildren = (children: React.ReactNode): React.ReactNode => {
+  if (typeof children === 'string') return genderSignsAsEmoji(children);
+  if (!hasBareSign(children)) return children;
+  return React.Children.map(children, c => (typeof c === 'string' ? genderSignsAsEmoji(c) : c));
+};
+
+export const Text = React.forwardRef<RNText, TextProps>(({style, children, ...rest}, ref) => <RNText ref={ref} style={appStyle(style)} {...rest}>{emojiChildren(children)}</RNText>);
 
 export const TextInput = React.forwardRef<RNTextInput, TextInputProps>(({style, ...rest}, ref) => <RNTextInput ref={ref} style={appStyle(style)} {...rest} />);

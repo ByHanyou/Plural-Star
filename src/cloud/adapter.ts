@@ -19,6 +19,8 @@ import {
 import type { SyncService } from '../sync/service';
 import { buildSnapshot } from '../sync/snapshot';
 import { logError } from '../utils/log';
+import { migrateMemberProxyRaw } from '../utils/members';
+import { mergeSettingsRaw } from '../sync/settingsMerge';
 import { CLOUD_FRIENDS_KEY, CLOUD_TOMBSTONES_KEY } from './cloudKeys';
 
 const CLOUD_EXCLUDE = new Set(SYNC_EXCLUDE_KEYS);
@@ -82,8 +84,9 @@ export class CloudBridge {
       }
       const incoming = keys[k];
       const localRaw = await storage.getRaw(k);
-      const v = k === KEYS.members ? preserveLocalMedia(media, incoming, localRaw)
+      const v = k === KEYS.members ? migrateMemberProxyRaw(preserveLocalMedia(media, incoming, localRaw))
         : k === KEYS.system ? preserveLocalSystemMedia(incoming, localRaw)
+        : k === KEYS.settings ? mergeSettingsRaw(incoming, localRaw)
         : k.startsWith(CHAT_KEY_PREFIX) ? preserveLocalChatMedia(incoming, localRaw)
         : incoming;
       await storage.setRaw(k, v);

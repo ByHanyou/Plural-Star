@@ -1,4 +1,4 @@
-type T = (key: string, opts?: Record<string, unknown>) => string;
+import type {TFunction} from 'i18next';
 import {logError} from '../utils/log';
 
 export class ImportUserError extends Error {}
@@ -11,7 +11,7 @@ export const importErrorCode = (e: unknown): string => {
   return 'IMPORT-APP';
 };
 
-export const importErrorText = (e: unknown, t: T): string => {
+export const importErrorText = (e: unknown, t: TFunction): string => {
   if (e instanceof ImportUserError) return e.message;
   logError('import', e);
   return `${t('share.errUnexpected')} ${t('common.errorCode', {code: importErrorCode(e)})}`;

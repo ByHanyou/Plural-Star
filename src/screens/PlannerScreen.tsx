@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {View, TouchableOpacity, ScrollView, Alert, BackHandler} from 'react-native';
 import {Text} from '../components/AppText';
 import {useTranslation} from 'react-i18next';
-import {PlannerAppointment, PlannerData, PlannerReminder, getLocale, fmtClockHHMM} from '../utils';
+import {PlannerAppointment, PlannerData, PlannerReminder, formatDate, fmtClockHHMM} from '../utils';
 import {fontScale} from '../theme';
 import {useTheme} from '../themeContext';
 import {useAppStore} from '../store/appStore';
@@ -29,7 +29,6 @@ export const PlannerScreen = ({onBack}: Props) => {
   const {t} = useTranslation();
   const fs = fontScale(T);
   const planner = useAppStore(s => s.planner);
-  const locale = getLocale();
   const [viewMonth, setViewMonth] = useState<Date>(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -74,7 +73,7 @@ export const PlannerScreen = ({onBack}: Props) => {
   }
 
   const dayAppts = appointmentsOn(planner, selected);
-  const selectedLabel = selected.toLocaleDateString(locale, {weekday: 'long', month: 'long', day: 'numeric'});
+  const selectedLabel = formatDate(selected, {weekday: 'long', month: 'long', day: 'numeric'});
   const addButton = (label: string, a11y: string, onPress: () => void) => (
     <TouchableOpacity onPress={onPress} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={a11y}
       hitSlop={{top: 6, bottom: 6}} style={{flex: 1, alignItems: 'center', backgroundColor: T.accentBg, borderWidth: 1, borderColor: `${T.accent}40`, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10}}>

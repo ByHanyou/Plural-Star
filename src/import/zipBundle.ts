@@ -1,9 +1,8 @@
-import {strFromU8, unzipSync} from 'fflate';
 import i18n from '../i18n/i18n';
 import {ExportPayload, Member, asRecord} from '../utils';
-import {readFileBytes} from '../utils/fileBytes';
-import {encodeBase64} from '../network/bytes';
 import {ImportUserError} from './importError';
+import {openZipFile, zipText} from './zipReader';
+import type {ZipReader} from './zipReader';
 import type {ZipManifest} from './formats';
 
 interface BundleMemberMedia {
@@ -13,36 +12,26 @@ interface BundleMemberMedia {
 
 export type BundleMember = Omit<Member, 'avatar' | 'banner'> & BundleMemberMedia;
 
-export interface ImportedZipBundle {
-  files: Record<string, Uint8Array>;
+export interface OpenedZipBundle {
+  zip: ZipReader;
   data: ExportPayload;
+  avatarEntries: Map<string, string>;
+  bannerEntries: Map<string, string>;
 }
 
 const normalizeZipEntryPath = (value: string): string => value.replace(/\\/g, '/').replace(/^\.?\//, '');
 
-export const zipEntry = (files: Record<string, Uint8Array>, name: string): Uint8Array | undefined =>
-  Object.hasOwn(files, name) ? files[name] : undefined;
-
-const findZipEntry = (
-  files: Record<string, Uint8Array>,
-  targetPath: string,
-): Uint8Array | undefined => {
-  const normalizedTarget = normalizeZipEntryPath(targetPath);
-  if (!normalizedTarget) return undefined;
-  const direct = zipEntry(files, normalizedTarget);
-  if (direct) return direct;
-  return Object.entries(files).find(([name]) => normalizeZipEntryPath(name).endsWith(`/${normalizedTarget}`) || normalizeZipEntryPath(name) === normalizedTarget)?.[1];
+export const findZipEntryName = (names: readonly string[], targetPath: string): string | undefined => {
+  const target = normalizeZipEntryPath(targetPath);
+  if (!target) return undefined;
+  return names.find(name => normalizeZipEntryPath(name) === target)
+    || names.find(name => normalizeZipEntryPath(name).endsWith(`/${target}`));
 };
 
-export const zipTextOf = (bytes: Uint8Array): string => strFromU8(bytes);
-
-const parseZipJson = (
-  files: Record<string, Uint8Array>,
-  targetPath: string,
-): unknown => {
-  const entry = findZipEntry(files, targetPath);
-  if (!entry) return null;
-  return JSON.parse(strFromU8(entry));
+const parseZipJson = async (zip: ZipReader, targetPath: string): Promise<unknown> => {
+  const name = findZipEntryName(zip.names, targetPath);
+  if (!name) return null;
+  return JSON.parse((await zipText(zip, name)) || 'null');
 };
 
 export const isPluralStarBundleData = (data: unknown, manifest?: ZipManifest | null): data is ExportPayload => {
@@ -56,8 +45,8 @@ export const isPluralStarBundleData = (data: unknown, manifest?: ZipManifest | n
     || manifestApp === 'Plural Space';
 };
 
-const parseZipManifest = (files: Record<string, Uint8Array>): ZipManifest | null => {
-  const raw = asRecord(parseZipJson(files, 'manifest.json'));
+const parseZipManifest = async (zip: ZipReader): Promise<ZipManifest | null> => {
+  const raw = asRecord(await parseZipJson(zip, 'manifest.json'));
   if (!raw) return null;
   const manifest: ZipManifest = {};
   if (typeof raw.app === 'string') manifest.app = raw.app;
@@ -70,47 +59,40 @@ const parseZipManifest = (files: Record<string, Uint8Array>): ZipManifest | null
 
 export const readZipBundle = async (
   ...zipPaths: (string | undefined)[]
-): Promise<{files: Record<string, Uint8Array>; data: unknown; manifest: ZipManifest | null}> => {
-  const bytes = await readFileBytes(...zipPaths);
-  const files = unzipSync(bytes);
-  const manifest = parseZipManifest(files);
-  const data = parseZipJson(files, 'data.json');
-  return {files, data, manifest};
+): Promise<{zip: ZipReader; data: unknown; manifest: ZipManifest | null}> => {
+  const zip = await openZipFile(...zipPaths);
+  const manifest = await parseZipManifest(zip);
+  const data = await parseZipJson(zip, 'data.json');
+  return {zip, data, manifest};
 };
 
-const collectBundledMemberMedia = (
-  files: Record<string, Uint8Array>,
+const bundledMediaEntries = (
+  zip: ZipReader,
   members: BundleMember[],
   field: 'avatar_media_path' | 'banner_media_path',
-): Record<string, string> => {
-  const out: Record<string, string> = {};
+): Map<string, string> => {
+  const out = new Map<string, string>();
   members.forEach(member => {
     const memberId = String(member?.id || '');
     const mediaPath = String(member?.[field] || '');
     if (!memberId || !mediaPath) return;
-    const bytes = findZipEntry(files, mediaPath);
-    if (!bytes) return;
-    out[memberId] = encodeBase64(bytes);
+    const name = findZipEntryName(zip.names, mediaPath);
+    if (name) out.set(memberId, name);
   });
   return out;
 };
 
-export const importZipBundle = async (zipPath: string): Promise<ImportedZipBundle> => {
-  const {files, data, manifest} = await readZipBundle(zipPath);
+export const importZipBundle = async (zipPath: string): Promise<OpenedZipBundle> => {
+  const {zip, data, manifest} = await readZipBundle(zipPath);
   if (!isPluralStarBundleData(data, manifest)) {
     throw new ImportUserError(i18n.t('share.bundleNotRecognized'));
   }
   const rawMembers: BundleMember[] = Array.isArray(data.members) ? data.members : [];
   const members: Member[] = rawMembers.map(({avatar_media_path: _avatar, banner_media_path: _banner, ...rest}) => rest);
-  const avatars = collectBundledMemberMedia(files, rawMembers, 'avatar_media_path');
-  const banners = collectBundledMemberMedia(files, rawMembers, 'banner_media_path');
   return {
-    files,
-    data: {
-      ...data,
-      members,
-      avatars,
-      banners,
-    },
+    zip,
+    data: {...data, members},
+    avatarEntries: bundledMediaEntries(zip, rawMembers, 'avatar_media_path'),
+    bannerEntries: bundledMediaEntries(zip, rawMembers, 'banner_media_path'),
   };
 };

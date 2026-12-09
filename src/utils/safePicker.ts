@@ -1,4 +1,4 @@
-import {InteractionManager, Keyboard, Platform} from 'react-native';
+import {Keyboard, Platform} from 'react-native';
 import {
   errorCodes,
   isErrorWithCode,
@@ -71,7 +71,7 @@ export const safePick = (options: DocumentPickerOptionsBase): Promise<DocumentPi
       pickDocument(pickerOptions).then(localizeOnAndroid).then(resolve, reject);
     };
     if (Platform.OS === 'android') {
-      InteractionManager.runAfterInteractions(() => {
+      requestIdleCallback(() => {
         setTimeout(launch, 150);
       });
       return;

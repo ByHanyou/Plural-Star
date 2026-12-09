@@ -19,9 +19,12 @@ export const importMultiplicity = async (rawData: MxExport, ctx: RestoreCtx) => 
     const existing = await getStoredMembers();
     const merged: Member[] = [...existing];
     alters.forEach(a => {
+      const name = (a.name && String(a.name).trim()) || (a.display_name && String(a.display_name).trim()) || t('share.unnamedMember');
+      const displayName = String(a.display_name || '').trim();
       mergeForeignMember(merged, idMap, 'mx:' + String(a.alter_id), {
-        name: (a.name && String(a.name).trim()) || (a.display_name && String(a.display_name).trim()) || t('share.unnamedMember'),
-        pronouns: String(a.pronouns || ''), role: '', color: normHex(a.colour),
+        name,
+        ...(displayName && displayName !== name ? {nickname: displayName} : {}),
+        pronouns: String(a.pronouns || ''), color: normHex(a.colour),
         description: String(a.description || ''), archived: !!a.is_archived,
       });
     });

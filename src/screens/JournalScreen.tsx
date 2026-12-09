@@ -22,6 +22,8 @@ import {MemberPicker} from '../components/MemberPicker';
 import {pickerPool} from '../picker/memberPicker';
 import {filterJournal, filterTags, journalAuthorIds} from '../journal/journal';
 import {EntryAction, EntryViewer, ExportMenu, JournalEntryRow, TemplateCards} from './journal/JournalParts';
+import {checkSecret} from '../utils/secrets';
+import {entryLocked, secretSet} from '../utils/locks';
 
 const togglePinned = (e: JournalEntry) => { saveEntry({...e, pinned: !e.pinned}).catch(reportSaveError); };
 
@@ -49,10 +51,13 @@ export const JournalScreen = () => {
   const journal = useAppStore(s => s.journal);
   const templates = useAppStore(s => s.journalTemplates);
   const members = useAppStore(s => s.members);
-  const systemJournalPassword = useAppStore(s => s.system.journalPassword);
+  const journalHash = useAppStore(s => s.system.journalPasswordHash);
+  const journalLegacy = useAppStore(s => s.system.journalPassword);
+  const journalLockOn = secretSet(journalHash, journalLegacy);
   const {t} = useTranslation();
   const fs = useMemo(() => fontScale(T), [T]);
-  const [journalUnlocked, setJournalUnlocked] = useState(!systemJournalPassword);
+  const [journalUnlocked, setJournalUnlocked] = useState(!journalLockOn);
+  const [checking, setChecking] = useState(false);
   const [globalPwInput, setGlobalPwInput] = useState('');
   const [globalPwError, setGlobalPwError] = useState(false);
   const [unlockedEntries, setUnlockedEntries] = useState<Set<string>>(new Set());
@@ -103,10 +108,14 @@ export const JournalScreen = () => {
     [activeAuthors, facetAuthors, t],
   );
 
-  useEffect(() => { if (!systemJournalPassword) setJournalUnlocked(true); }, [systemJournalPassword]);
+  useEffect(() => { if (!journalLockOn) setJournalUnlocked(true); }, [journalLockOn]);
 
-  const handleGlobalUnlock = () => {
-    if (globalPwInput === systemJournalPassword) {setJournalUnlocked(true); setGlobalPwError(false); setGlobalPwInput('');}
+  const handleGlobalUnlock = async () => {
+    if (checking) return;
+    setChecking(true);
+    const ok = await checkSecret(globalPwInput, journalHash, journalLegacy);
+    setChecking(false);
+    if (ok) {setJournalUnlocked(true); setGlobalPwError(false); setGlobalPwInput('');}
     else {setGlobalPwError(true); AccessibilityInfo.announceForAccessibility(t('journal.incorrectPassword'));}
   };
 
@@ -123,7 +132,7 @@ export const JournalScreen = () => {
   }, [openJournal, t]);
 
   const requestEntry = useCallback((entry: JournalEntry, action: EntryAction) => {
-    if (!entry.password || unlockedEntries.has(entry.id)) {
+    if (!entryLocked(entry) || unlockedEntries.has(entry.id)) {
       performEntryAction(entry, action);
       return;
     }
@@ -134,16 +143,20 @@ export const JournalScreen = () => {
 
   const selectTag = useCallback((tag: string, selected: boolean) => {setActiveTag(selected ? null : tag); setTagSearch('');}, []);
 
-  const handleEntryPwConfirm = () => {
-    if (!entryPwModal) return;
-    if (entryPwInput !== entryPwModal.entry.password) {
+  const handleEntryPwConfirm = async () => {
+    if (!entryPwModal || checking) return;
+    const {entry, mode} = entryPwModal;
+    setChecking(true);
+    const ok = await checkSecret(entryPwInput, entry.passwordHash, entry.password);
+    setChecking(false);
+    if (!ok) {
       setEntryPwError(true);
       AccessibilityInfo.announceForAccessibility(t('journal.incorrectPassword'));
       return;
     }
-    setUnlockedEntries(prev => new Set([...prev, entryPwModal.entry.id]));
+    setUnlockedEntries(prev => new Set([...prev, entry.id]));
     setEntryPwError(false);
-    performEntryAction(entryPwModal.entry, entryPwModal.mode);
+    performEntryAction(entry, mode);
     setEntryPwModal(null);
   };
 
@@ -155,7 +168,7 @@ export const JournalScreen = () => {
   const renderEntry = useCallback(({item}: {item: JournalEntry}) => (
     <JournalEntryRow
       entry={item}
-      isLocked={!!item.password && !unlockedEntries.has(item.id)}
+      isLocked={entryLocked(item) && !unlockedEntries.has(item.id)}
       activeTagKey={activeTagKey}
       memberById={memberById}
       onMentionPress={onMentionPress}

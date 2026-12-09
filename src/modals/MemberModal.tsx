@@ -7,12 +7,13 @@ import {ImageCropHost} from '../components/ImageCropModal';
 import {Sheet} from '../components/Sheet';
 import {ColorCarousel} from '../components/ColorCarousel';
 import {ColorPickerModal} from '../components/ColorPickerModal';
+import {ProxyText} from '../components/ProxyText';
 import {fontScale, ensureReadable, initialOn, inkOn, profileTheme} from '../theme';
 import {ThemeProvider, useTheme} from '../themeContext';
 import type {MirrorMember} from '../network/types';
 import {logError} from '../utils/log';
 import {reportSaveError} from '../utils/saveError';
-import {Member, MemberGroup, CustomFieldDef, AppSettings, getInitials, blankMember, cloneMemberFrom, CLONE_ALL, sortGroupsForDisplay, groupKind, Relationship, RelationshipTypeDef, allRelationshipTypes, DEFAULT_REL_COLOR, isValidHex, tagKey, linkedSubsystemsOf, setSubsystemLinks, normalizeMemberEmoji, toggleId, withTag, tagSuggestions, memberRelationships, relationshipRoleOfOther, withFieldValue} from '../utils';
+import {Member, MemberGroup, CustomFieldDef, AppSettings, getInitials, blankMember, cloneMemberFrom, CLONE_ALL, sortGroupsForDisplay, groupKind, Relationship, RelationshipTypeDef, allRelationshipTypes, DEFAULT_REL_COLOR, isValidHex, tagKey, linkedSubsystemsOf, setSubsystemLinks, normalizeMemberProxy, trimMemberProxy, toggleId, withTag, tagSuggestions, memberRelationships, relationshipRoleOfOther, withFieldValue} from '../utils';
 import type {CloneSelection} from '../utils';
 import {store, KEYS} from '../storage';
 import {useAppStore} from '../store/appStore';
@@ -209,7 +210,7 @@ export const MemberModal = ({visible, member, members, groups, settings, onSave,
         {!isNew && !confirmDel && <Btn instant variant="ghost" onPress={() => setShowClone(true)}>{t('members.clone')}</Btn>}
         {confirmDel && (<><Btn instant variant="danger" onPress={async () => {try {await onDelete((member || f).id); clearDraft('member', draftId); onClose();} catch (e) {reportSaveError(e);}}}>{t('modal.confirmDelete')}</Btn><Btn instant variant="ghost" onPress={() => setConfirmDel(false)}>{t('common.cancel')}</Btn></>)}
         {!confirmDel && <Btn instant variant="ghost" onPress={() => {clearDraft('member', draftId); onClose();}}>{t('common.cancel')}</Btn>}
-        {!confirmDel && <Btn instant onPress={async () => {Keyboard.dismiss(); const cur = fRef.current; const nm = (cur.name || '').trim(); if (!nm) {Alert.alert(t('modal.nameRequired')); return;} try {await onSave({...cur, name: nm}); await applyLinks(cur.id); clearDraft('member', draftId); onClose();} catch (e) {reportSaveError(e);}}}>{t('common.save')}</Btn>}</>)}>
+        {!confirmDel && <Btn instant onPress={async () => {Keyboard.dismiss(); const cur = fRef.current; const nm = (cur.name || '').trim(); if (!nm) {Alert.alert(t('modal.nameRequired')); return;} try {await onSave({...cur, name: nm, proxy: trimMemberProxy(cur.proxy)}); await applyLinks(cur.id); clearDraft('member', draftId); onClose();} catch (e) {reportSaveError(e);}}}>{t('common.save')}</Btn>}</>)}>
 
         {!isNew && !profileMode && !readOnly && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 14}}
@@ -282,9 +283,9 @@ export const MemberModal = ({visible, member, members, groups, settings, onSave,
               <View style={{width: 12, height: 12, borderRadius: 6, backgroundColor: f.color, borderWidth: 1, borderColor: bgOn ? T.border : 'rgba(255,255,255,0.2)'}} />
               <Text style={{fontSize: fs(11), color: T.dim, fontFamily: 'monospace'}} accessibilityElementsHidden importantForAccessibility="no">{f.color}</Text>
             </View>
-            {f.emoji ? (
-              <View accessible accessibilityLabel={t('a11y.labelValue', {label: t('modal.emoji'), value: f.emoji})} style={{paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, borderWidth: 1, borderColor: edge, backgroundColor: T.surface}}>
-                <Text style={{fontSize: fs(14)}} accessibilityElementsHidden importantForAccessibility="no">{f.emoji}</Text>
+            {f.proxy ? (
+              <View accessible accessibilityLabel={t('a11y.labelValue', {label: t('modal.proxy'), value: f.proxy})} style={{paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999, borderWidth: 1, borderColor: edge, backgroundColor: T.surface}}>
+                <ProxyText value={f.proxy} size={fs(14)} color={T.text} />
               </View>
             ) : null}
           </View>
@@ -358,7 +359,7 @@ export const MemberModal = ({visible, member, members, groups, settings, onSave,
           <Field label={t('modal.nickname')} value={f.nickname || ''} onChange={(v: string) => set('nickname', v || undefined)} placeholder={t('modal.nickname')} />
           <Field label={t('modal.pronouns')} value={f.pronouns} onChange={(v: string) => set('pronouns', v)} placeholder={t('modal.pronounsPlaceholder')} />
           {!profileMode && <Field label={t('modal.role')} value={f.role} onChange={(v: string) => set('role', v)} placeholder={t('modal.rolePlaceholder')} />}
-          <Field label={t('modal.emoji')} value={f.emoji || ''} onChange={(v: string) => set('emoji', normalizeMemberEmoji(v))} placeholder={t('modal.emojiPlaceholder')} />
+          <Field label={t('modal.proxy')} value={f.proxy || ''} onChange={(v: string) => set('proxy', normalizeMemberProxy(v))} placeholder={t('modal.proxyPlaceholder')} />
 
           <Text accessibilityRole="header" style={sectionLabel(T, {marginBottom: 8})}>{profileMode ? t('profile.favoriteColor') : t('modal.color')}</Text>
           <View style={{marginBottom: 14}}>

@@ -28,6 +28,7 @@ const parseFrontTier = (v: unknown): FrontTier => {
     mood: optString(r?.mood),
     note: optString(r?.note) || '',
     location: optString(r?.location),
+    gpsLocation: optString(r?.gpsLocation),
     energyLevel: optNumber(r?.energyLevel),
   };
 };
@@ -141,6 +142,32 @@ export const tierOfKnown = (tier: FrontTier, known: ReadonlySet<string>): FrontT
 export const frontOfKnown = (front: FrontState | null, known: ReadonlySet<string>): FrontState | null =>
   front ? {...front, primary: tierOfKnown(front.primary, known), coFront: tierOfKnown(front.coFront, known), coConscious: tierOfKnown(front.coConscious, known)} : null;
 
+export const tierGpsPlace = (tier: FrontTier | null | undefined): string | undefined =>
+  tier?.gpsLocation && tier.location?.trim() === tier.gpsLocation ? tier.gpsLocation : undefined;
+
+export const frontGpsPlaces = (front: FrontState | null): Set<string> => {
+  const places = new Set<string>();
+  for (const key of FRONT_TIER_KEYS) {
+    const place = tierGpsPlace(front?.[key]);
+    if (place) places.add(place);
+  }
+  return places;
+};
+
+export const withGpsMark = (tier: FrontTier, gpsPlaces: ReadonlySet<string>): FrontTier => {
+  const place = tier.location?.trim();
+  const mark = place && gpsPlaces.has(place) ? place : undefined;
+  return mark === tier.gpsLocation ? tier : {...tier, gpsLocation: mark};
+};
+
+export const withoutGpsPlace = (tier: FrontTier): FrontTier => {
+  if (tierGpsPlace(tier)) return {...tier, location: undefined, gpsLocation: undefined};
+  return tier.gpsLocation === undefined ? tier : {...tier, gpsLocation: undefined};
+};
+
+export const frontWithoutGpsPlaces = (front: FrontState | null): FrontState | null =>
+  front ? {...front, primary: withoutGpsPlace(front.primary), coFront: withoutGpsPlace(front.coFront), coConscious: withoutGpsPlace(front.coConscious)} : null;
+
 export const frontTiersWithout = (front: FrontState | null, memberId: string): Record<FrontTierKey, FrontTier> => {
   const strip = (tier: FrontTierKey): FrontTier =>
     front ? {...front[tier], memberIds: front[tier].memberIds.filter(id => id !== memberId)} : {memberIds: [], note: ''};
@@ -162,6 +189,17 @@ export const frontersFirst = <T extends {id: string}>(items: T[], front: FrontSt
   for (const it of items) (rank.has(it.id) ? fronting : rest).push(it);
   fronting.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
   return [...fronting, ...rest];
+};
+
+export const chattersFirst = <T extends {id: string}>(items: T[], front: FrontState | null, recentIds: readonly string[]): T[] => {
+  const rank = new Map<string, number>();
+  [...allFrontMemberIds(front), ...recentIds].forEach((id, i) => { if (!rank.has(id)) rank.set(id, i); });
+  if (rank.size === 0) return items;
+  const first: T[] = [];
+  const rest: T[] = [];
+  for (const it of items) (rank.has(it.id) ? first : rest).push(it);
+  first.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+  return [...first, ...rest];
 };
 
 export const withMemberSince = (next: FrontState | null, prev: FrontState | null, now: number): FrontState | null => {

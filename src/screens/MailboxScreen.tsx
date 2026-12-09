@@ -16,10 +16,14 @@ import {BackHeader} from '../components/BackHeader';
 import {reportSaveError} from '../utils/saveError';
 import {logError} from '../utils/log';
 import {ALL_RECIPIENTS, composeMail, inboxMessages, inboxSummaries, mailRecipients, markInboxRead, removeNote, toggleNotePinned} from '../mailbox/mailbox';
+import {checkSecret, hashSecret} from '../utils/secrets';
+import {secretSet} from '../utils/locks';
 
 interface Props {
   onBack: () => void;
 }
+
+const mailboxLocked = (m?: Member): boolean => !!m && secretSet(m.mailboxPasswordHash, m.mailboxPassword);
 
 export const MailboxScreen = ({onBack}: Props) => {
   const T = useTheme();
@@ -39,6 +43,7 @@ export const MailboxScreen = ({onBack}: Props) => {
   const [fromId, setFromId] = useState('');
   const [toId, setToId] = useState('');
   const [text, setText] = useState('');
+  const [checking, setChecking] = useState(false);
 
   const load = useCallback(() => { store.get<NoteboardEntry[]>(KEYS.noteboards, []).then(n => setNotes(n || [])).catch(e => logError('mailbox', e)); }, []);
 
@@ -59,7 +64,7 @@ export const MailboxScreen = ({onBack}: Props) => {
     const m = members.find(x => x.id === memberId);
     if (!m) return false;
     try {
-      await saveMember({...m, mailboxPassword: password});
+      await saveMember({...m, mailboxPassword: undefined, mailboxPasswordHash: password ? await hashSecret(password) : undefined});
       return true;
     } catch (e) {
       reportSaveError(e);
@@ -78,7 +83,7 @@ export const MailboxScreen = ({onBack}: Props) => {
 
   const openInbox = (id: string) => {
     const m = byId(id);
-    if (m?.mailboxPassword && !unlockedIds.has(id)) {
+    if (mailboxLocked(m) && !unlockedIds.has(id)) {
       setPwInput('');
       setPwError(false);
       setPwFor(id);
@@ -88,13 +93,17 @@ export const MailboxScreen = ({onBack}: Props) => {
     markRead(id);
   };
 
-  const submitUnlock = () => {
-    if (!pwFor) return;
-    const m = byId(pwFor);
-    if (pwInput === (m?.mailboxPassword || '')) {
-      setUnlockedIds(prev => new Set(prev).add(pwFor));
-      setOpenId(pwFor);
-      markRead(pwFor);
+  const submitUnlock = async () => {
+    if (!pwFor || checking) return;
+    const id = pwFor;
+    const m = byId(id);
+    setChecking(true);
+    const ok = await checkSecret(pwInput, m?.mailboxPasswordHash, m?.mailboxPassword);
+    setChecking(false);
+    if (ok) {
+      setUnlockedIds(prev => new Set(prev).add(id));
+      setOpenId(id);
+      markRead(id);
       setPwFor(null);
       setPwInput('');
       setPwError(false);
@@ -113,7 +122,7 @@ export const MailboxScreen = ({onBack}: Props) => {
     if (!openId) return;
     const owner = byId(openId);
     const next = lockInput.trim();
-    if (!next && owner?.mailboxPassword) {
+    if (!next && mailboxLocked(owner)) {
       Alert.alert(t('mailbox.lockTitle'), t('mailbox.removeLockMsg'), [
         {text: t('common.cancel'), style: 'cancel'},
         {text: t('common.delete'), style: 'destructive', onPress: () => { setMailboxPassword(openId, undefined).then(ok => { if (ok) closeLock(); }); }},
@@ -150,8 +159,8 @@ export const MailboxScreen = ({onBack}: Props) => {
       <View style={{flex: 1, backgroundColor: T.bg}}>
         <BackHeader title={t('mailbox.inboxOf', {name: owner?.name || '?'})} titleSize={18} onBack={() => setOpenId(null)} right={
           <TouchableOpacity onPress={() => { setLockInput(''); setLockManage(true); }} activeOpacity={0.7}
-            accessibilityRole="button" accessibilityLabel={t('mailbox.lockTitle')} accessibilityValue={{text: owner?.mailboxPassword ? t('mailbox.locked') : t('mailbox.unlocked')}} style={{padding: 6}} hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}>
-            <Text style={{fontSize: fs(15), color: owner?.mailboxPassword ? T.accent : T.dim}} accessibilityElementsHidden importantForAccessibility="no">{owner?.mailboxPassword ? '🔒' : '🔓'}</Text>
+            accessibilityRole="button" accessibilityLabel={t('mailbox.lockTitle')} accessibilityValue={{text: mailboxLocked(owner) ? t('mailbox.locked') : t('mailbox.unlocked')}} style={{padding: 6}} hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}>
+            <Text style={{fontSize: fs(15), color: mailboxLocked(owner) ? T.accent : T.dim}} accessibilityElementsHidden importantForAccessibility="no">{mailboxLocked(owner) ? '🔒' : '🔓'}</Text>
           </TouchableOpacity>
         } />
         <KeyboardAwareScrollView style={{flex: 1}} contentContainerStyle={{padding: 16, paddingTop: 4, paddingBottom: 24}} keyboardShouldPersistTaps="handled" bottomOffset={24}>
@@ -209,7 +218,7 @@ export const MailboxScreen = ({onBack}: Props) => {
           const m = byId(id);
           return (
             <TouchableOpacity key={id} onPress={() => openInbox(id)} activeOpacity={0.7} accessibilityRole="button"
-              accessibilityLabel={[m?.name || '?', t('mailbox.messageCount', {count}), unread > 0 ? t('mailbox.unreadCount', {count: unread}) : null, m?.mailboxPassword ? t('mailbox.locked') : null].filter(Boolean).join(', ')}
+              accessibilityLabel={[m?.name || '?', t('mailbox.messageCount', {count}), unread > 0 ? t('mailbox.unreadCount', {count: unread}) : null, mailboxLocked(m) ? t('mailbox.locked') : null].filter(Boolean).join(', ')}
               style={{flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: T.card, borderRadius: 10, borderWidth: 1, borderColor: unread > 0 ? T.accent : T.border, padding: 12, marginBottom: 8}}>
               <View style={{width: 36, height: 36, borderRadius: 8, backgroundColor: m?.color || T.muted, alignItems: 'center', justifyContent: 'center'}}>
                 <Text style={{fontSize: fs(13), fontWeight: '700', color: initialOn(m?.color || T.muted), includeFontPadding: false, textAlign: 'center', textAlignVertical: 'center'}}>{getInitials(m?.name || '?')}</Text>
@@ -217,7 +226,7 @@ export const MailboxScreen = ({onBack}: Props) => {
               <View style={{flex: 1}}>
                 <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
                   <Text style={{fontSize: fs(14), fontWeight: '600', color: T.text, flexShrink: 1}} numberOfLines={1}>{m?.name || '?'}</Text>
-                  {!!m?.mailboxPassword && <Text style={{fontSize: fs(11)}} accessibilityElementsHidden importantForAccessibility="no">🔒</Text>}
+                  {mailboxLocked(m) && <Text style={{fontSize: fs(11)}} accessibilityElementsHidden importantForAccessibility="no">🔒</Text>}
                 </View>
                 <Text style={{fontSize: fs(11), color: T.muted}}>{t('mailbox.messageCount', {count})}</Text>
               </View>

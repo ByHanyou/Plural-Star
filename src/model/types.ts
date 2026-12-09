@@ -6,6 +6,7 @@ export interface SystemInfo {
   name: string;
   description: string;
   journalPassword?: string;
+  journalPasswordHash?: string;
   avatar?: string;
   banner?: string;
 }
@@ -83,7 +84,7 @@ export interface Member {
   pronouns: string;
   role: string;
   color: string;
-  emoji?: string;
+  proxy?: string;
   description: string;
   tags?: string[];
   groupIds?: string[];
@@ -103,6 +104,7 @@ export interface Member {
   isFacet?: boolean;
   nickname?: string;
   mailboxPassword?: string;
+  mailboxPasswordHash?: string;
   pkProxyTags?: {prefix?: string | null; suffix?: string | null}[];
   pkAvatarUrl?: string;
   pkBannerUrl?: string;
@@ -212,6 +214,7 @@ export interface FrontTier {
   mood?: string;
   note: string;
   location?: string;
+  gpsLocation?: string;
   energyLevel?: number;
 }
 
@@ -253,6 +256,8 @@ export interface JournalEntry {
   authorIds: string[];
   hashtags: string[];
   password?: string;
+  passwordHash?: string;
+  locked?: boolean;
   timestamp: number;
   pinned?: boolean;
 }
@@ -274,6 +279,10 @@ export interface ShareSettings {
 
 export type TextScale = 1.0 | 1.25 | 1.5;
 
+export type DateOrder = 'dmy' | 'mdy' | 'ymd';
+
+export type DateOrderSetting = 'auto' | DateOrder;
+
 type AccountMode = 'system' | 'singlet';
 
 export interface AppSettings {
@@ -285,6 +294,7 @@ export interface AppSettings {
   gpsEnabled: boolean;
   filesEnabled: boolean;
   language: SupportedLanguage;
+  dateOrder?: DateOrderSetting;
   notificationsEnabled: boolean;
   notificationRefreshMinutes?: number;
   terminology?: Record<string, string>;
@@ -299,10 +309,12 @@ export interface AppSettings {
   frontCheckInterval?: number;
   noteboardNotifications?: boolean;
   appLockPassword?: string;
+  appLockHash?: string;
   useDyslexicFont?: boolean;
   fontChoice?: FontChoice;
   customFrontsSeeded?: boolean;
   memberListFields?: {groups?: boolean; descriptions?: boolean; pronouns?: boolean; roles?: boolean; count?: boolean; background?: 'plain' | 'color' | 'banner'; browse?: boolean};
+  changedAt?: Record<string, number>;
 }
 
 export interface ExportPayload {

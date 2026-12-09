@@ -13,6 +13,8 @@ import {useDraft, clearDraft} from '../hooks/useDraft';
 import {MemberPicker} from '../components/MemberPicker';
 import {PICKER_RESULTS_MAX, memberFacetPools} from '../picker/memberPicker';
 import {reportSaveError} from '../utils/saveError';
+import {nextSecretHash} from '../utils/secrets';
+import {secretSet} from '../utils/locks';
 
 const blankEntry = (): JournalEntry => ({id: uid(), title: '', body: '', authorIds: [], hashtags: [], timestamp: Date.now()});
 
@@ -23,14 +25,14 @@ export const JournalModal = ({visible, entry, members, templates, onSave, onClos
   const fs = fontScale(T);
   const {t} = useTranslation();
   const isNew = !entry;
-  const [f, setF] = useState<JournalEntry>(() => entry || blankEntry());
+  const [f, setF] = useState<JournalEntry>(() => (entry ? {...entry, password: undefined} : blankEntry()));
   const fRef = useRef(f);
   fRef.current = f;
   const [showPwField, setShowPwField] = useState(false); const [tagInput, setTagInput] = useState('');
   const [showBodyEditor, setShowBodyEditor] = useState(false);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const [viewMode, setViewMode] = useState(!isNew);
-  React.useEffect(() => { if (visible) { const fresh = entry || blankEntry(); setF(fresh); setShowPwField(!!fresh.password); setTagInput(''); setShowBodyEditor(false); setShowTemplatePicker(false); setViewMode(!!entry); } }, [visible, entry]);
+  React.useEffect(() => { if (visible) { const fresh = entry || blankEntry(); setF({...fresh, password: undefined}); setShowPwField(secretSet(fresh.passwordHash, fresh.password)); setTagInput(''); setShowBodyEditor(false); setShowTemplatePicker(false); setViewMode(!!entry); } }, [visible, entry]);
   const draftId = isNew ? 'new' : (entry?.id || f.id);
   useDraft<JournalEntry>('journal', lockView || viewMode ? '' : draftId, visible, f, d => setF(d));
   const set = <K extends keyof JournalEntry>(k: K, v: JournalEntry[K]) => {
@@ -51,7 +53,7 @@ export const JournalModal = ({visible, entry, members, templates, onSave, onClos
         ? (lockView
           ? <Btn instant variant="ghost" onPress={onClose}>{t('common.close')}</Btn>
           : <Btn instant onPress={() => setViewMode(false)}>{t('common.edit')}</Btn>)
-        : <Btn instant onPress={async () => {Keyboard.dismiss(); const cur = fRef.current; try {await onSave({...cur, timestamp: isNew ? Date.now() : cur.timestamp, password: showPwField && cur.password ? cur.password : undefined}); clearDraft('journal', draftId); onClose();} catch (e) {reportSaveError(e);}}}>{t('common.save')}</Btn>}>
+        : <Btn instant onPress={async () => {Keyboard.dismiss(); const cur = fRef.current; try {await onSave({...cur, timestamp: isNew ? Date.now() : cur.timestamp, password: undefined, passwordHash: await nextSecretHash(showPwField, cur.password || '', entry?.passwordHash, entry?.password)}); clearDraft('journal', draftId); onClose();} catch (e) {reportSaveError(e);}}}>{t('common.save')}</Btn>}>
       {viewMode ? (
         <>
           <Text accessibilityRole="header" style={{fontFamily: Fonts.display, fontSize: fs(20), fontWeight: '600', fontStyle: 'italic', color: T.text, marginBottom: 4}}>{f.title || t('common.untitled')}</Text>
@@ -126,7 +128,8 @@ export const JournalModal = ({visible, entry, members, templates, onSave, onClos
       </>)}
       <PasswordSection label={t('modal.entryPassword')} on={showPwField} setOn={on => { setShowPwField(on); if (!on) set('password', undefined); }}
         value={f.password || ''} onChange={v => set('password', v || undefined)} placeholder={t('modal.entryPasswordPlaceholder')}
-        addLabel={t('modal.addEntryPassword')} removeLabel={t('modal.removeEntryPassword')} style={{borderTopWidth: 1, borderTopColor: T.border, paddingTop: 14}} />
+        addLabel={t('modal.addEntryPassword')} removeLabel={t('modal.removeEntryPassword')} style={{borderTopWidth: 1, borderTopColor: T.border, paddingTop: 14}}
+        isSet={!!entry && secretSet(entry.passwordHash, entry.password)} />
       {showTemplatePicker && (
         <Modal visible transparent animationType="fade" onRequestClose={() => setShowTemplatePicker(false)}>
           <TouchableOpacity activeOpacity={1} onPress={() => setShowTemplatePicker(false)} accessible={false} importantForAccessibility="no"

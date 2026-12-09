@@ -2,7 +2,8 @@ import {log, logError} from '../utils/log';
 import i18n from '../i18n/i18n';
 import {Member, MemberGroup, SystemInfo, CustomFieldType, CustomFieldValue, withFieldValue, asRecord, pushTo, EMPTY_SYSTEM} from '../utils';
 import {store, KEYS} from '../storage';
-import {zipTextOf} from './zipBundle';
+import {zipText} from './zipReader';
+import type {ZipReader} from './zipReader';
 import {encodeBase64} from '../network/bytes';
 import {saveAvatar, saveBannerFromBase64} from '../utils/mediaUtils';
 import {parallelMap} from '../utils/concurrency';
@@ -89,56 +90,60 @@ const normalizeOurcana = (raw: OuExport): OuExport => {
   };
 };
 
-const ourAssetFor = (zipFiles: Record<string, Uint8Array>, ownerId: string, role: string): Uint8Array | null => {
-  if (!ownerId) return null;
-  const idxName = Object.keys(zipFiles).find(n => n.endsWith('image_assets/index.json'));
-  if (!idxName) return null;
+const ourAssetIndex = async (zip: ZipReader): Promise<OuAssetIndexEntry[]> => {
+  const idxName = zip.names.find(n => n.endsWith('image_assets/index.json'));
+  if (!idxName) return [];
   try {
-    const idx: unknown = JSON.parse(zipTextOf(zipFiles[idxName]));
-    const assets = asArray<OuAssetIndexEntry>(asRecord(idx)?.assets);
-    const hit = assets
-      .filter(a => a && a.role === role && String(a.ownerId) === ownerId && typeof a.localPath === 'string')
-      .sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0))[0];
-    if (!hit) return null;
-    const entry = Object.keys(zipFiles).find(n => n === hit.localPath || n.endsWith(`/${hit.localPath}`));
-    return entry ? zipFiles[entry] : null;
+    const idx: unknown = JSON.parse((await zipText(zip, idxName)) || '');
+    return asArray<OuAssetIndexEntry>(asRecord(idx)?.assets);
   } catch (e) {
     log.debug('import', e);
-    return null;
+    return [];
   }
 };
 
-const ourZipAvatarFor = (zipFiles: Record<string, Uint8Array>, ownerId: string): Uint8Array | null => {
+const ourAssetFor = async (zip: ZipReader, assets: OuAssetIndexEntry[], ownerId: string, role: string): Promise<Uint8Array | null> => {
   if (!ownerId) return null;
-  const name = Object.keys(zipFiles).find(n => {
+  const hit = assets
+    .filter(a => a && a.role === role && String(a.ownerId) === ownerId && typeof a.localPath === 'string')
+    .sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0))[0];
+  if (!hit) return null;
+  const entry = zip.names.find(n => n === hit.localPath || n.endsWith(`/${hit.localPath}`));
+  return entry ? (await zip.read(entry)) || null : null;
+};
+
+const ourZipAvatarFor = async (zip: ZipReader, ownerId: string): Promise<Uint8Array | null> => {
+  if (!ownerId) return null;
+  const name = zip.names.find(n => {
     const parts = n.split('/');
     const file = parts[parts.length - 1];
     return parts[parts.length - 2] === 'avatars' && file.startsWith(`${ownerId}.`);
   });
-  return name ? zipFiles[name] : null;
+  return name ? (await zip.read(name)) || null : null;
 };
 
-export const importOurcana = async (rawDataIn: OuExport, ctx: RestoreCtx, zipFiles?: Record<string, Uint8Array> | null) => {
+export const importOurcana = async (rawDataIn: OuExport, ctx: RestoreCtx, zip?: ZipReader | null) => {
   const {restoreSel, importMode, setRestoreProgress, t} = ctx;
   const rawData = normalizeOurcana(rawDataIn);
   const ouSys = rawData.system || {};
   const ouMembers = asArray<OuMember>(rawData.members);
   const ouFronts = asArray<OuFront>(rawData.frontHistory);
   const ouTags = asArray<OuTag>(rawData.tags);
+  const assets = zip ? await ourAssetIndex(zip) : [];
   if (restoreSel.system) {
     const sys = await store.get<SystemInfo>(KEYS.system) || EMPTY_SYSTEM;
     const next: SystemInfo = {...sys, name: optString(ouSys.name) || sys.name, description: optString(ouSys.desc) || sys.description || ''};
     const sysId = String(ouSys.ourcanaId || '');
-    if (zipFiles && sysId) {
+    if (zip && sysId) {
       if (restoreSel.avatars) {
-        const bytes = ourZipAvatarFor(zipFiles, sysId) || ourAssetFor(zipFiles, sysId, 'avatar');
+        const bytes = (await ourZipAvatarFor(zip, sysId)) || (await ourAssetFor(zip, assets, sysId, 'avatar'));
         if (bytes) {
           const uri = await saveAvatar('system-avatar', encodeBase64(bytes)).catch(e => { logError('import', e); return null; });
           if (uri) next.avatar = uri;
         }
       }
       if (restoreSel.banners) {
-        const bytes = ourAssetFor(zipFiles, sysId, 'banner');
+        const bytes = await ourAssetFor(zip, assets, sysId, 'banner');
         if (bytes) {
           const uri = await saveBannerFromBase64('system-banner', encodeBase64(bytes)).catch(e => { logError('import', e); return null; });
           if (uri) next.banner = uri;
@@ -153,9 +158,12 @@ export const importOurcana = async (rawDataIn: OuExport, ctx: RestoreCtx, zipFil
     const merged: Member[] = [...existing];
     ouMembers.forEach(m => {
       const useDisplay = m.showOnlyDisplayName && m.displayName;
+      const name = (useDisplay ? String(m.displayName) : String(m.name || '')).trim() || t('share.unnamedMember');
+      const displayName = typeof m.displayName === 'string' ? m.displayName.trim() : '';
       mergeForeignMember(merged, idMap, String(m.id), {
-        name: (useDisplay ? String(m.displayName) : String(m.name || '')).trim() || t('share.unnamedMember'),
-        pronouns: String(m.pronouns || ''), role: '', color: normHex(m.color),
+        name,
+        ...(!useDisplay && displayName && displayName !== name ? {nickname: displayName} : {}),
+        pronouns: String(m.pronouns || ''), color: normHex(m.color),
         description: String(m.desc || ''), archived: !!m.archived,
       });
     });
@@ -202,22 +210,37 @@ export const importOurcana = async (rawDataIn: OuExport, ctx: RestoreCtx, zipFil
       return merged.length > 0 ? {...lm, customFields: merged} : lm;
     }));
   }
+  if (restoreSel.banners && zip && assets.length > 0) {
+    const jobs = ouMembers.flatMap(m => {
+      const localId = idMap.get(String(m.id));
+      return localId ? [{extId: String(m.id), localId}] : [];
+    });
+    const saved = new Map<string, string>();
+    await parallelMap(jobs, async ({extId, localId}) => {
+      const bytes = await ourAssetFor(zip, assets, extId, 'banner');
+      if (!bytes || bytes.length === 0) return;
+      const uri = await saveBannerFromBase64(localId, encodeBase64(bytes)).catch(e => { logError('import', e); return null; });
+      if (uri) saved.set(localId, uri);
+    }, 3, (done, total) => setRestoreProgress(t('share.progressBannersN', {done, total})));
+    if (saved.size > 0) await store.set(KEYS.members, mergeMediaIntoMembers(await getStoredMembers(), 'banner', saved));
+  }
   if (restoreSel.avatars) {
     const zipDone = new Set<string>();
-    if (zipFiles) {
+    if (zip) {
       const jobs = ouMembers.flatMap(m => {
         const extId = String(m.id);
         const localId = idMap.get(extId);
-        const bytes = localId ? ourZipAvatarFor(zipFiles, extId) : null;
-        return localId && bytes ? [{extId, localId, bytes}] : [];
+        return localId ? [{extId, localId}] : [];
       });
       if (jobs.length > 0) {
         setRestoreProgress(t('share.progressAvatars'));
         const saved = new Map<string, string>();
-        await parallelMap(jobs, async ({extId, localId, bytes}) => {
+        await parallelMap(jobs, async ({extId, localId}) => {
+          const bytes = await ourZipAvatarFor(zip, extId);
+          if (!bytes || bytes.length === 0) return;
           const uri = await saveAvatar(localId, encodeBase64(bytes));
           if (uri) { saved.set(localId, uri); zipDone.add(extId); }
-        }, 4, (done, total) => setRestoreProgress(t('share.progressAvatarsN', {done, total})));
+        }, 3, (done, total) => setRestoreProgress(t('share.progressAvatarsN', {done, total})));
         if (saved.size > 0) {
           await store.set(KEYS.members, mergeMediaIntoMembers(await getStoredMembers(), 'avatar', saved));
         }

@@ -3,13 +3,14 @@ import {setAppTextFont} from '../components/AppText';
 import {setTerminologyOverrides, setTierNameOverrides} from '../i18n/terminology';
 import {BUILTIN_PALETTES, deriveTheme, fontFamilyForChoice} from '../theme';
 import type {CustomPalette, ThemeColors} from '../theme';
-import {fontChoiceOf} from '../utils';
+import {fontChoiceOf, setDateOrder} from '../utils';
 import type {AppSettings} from '../utils';
 
 export const useAppTheme = (appSettings: AppSettings, palettes: CustomPalette[], activePaletteId: string): ThemeColors => {
   const [overridesTick, setOverridesTick] = useState(0);
   useEffect(() => { setTerminologyOverrides(appSettings.terminology); setOverridesTick(n => n + 1); }, [appSettings.terminology]);
   useEffect(() => { setTierNameOverrides(appSettings.tierNames); setOverridesTick(n => n + 1); }, [appSettings.tierNames]);
+  useEffect(() => { setDateOrder(appSettings.dateOrder); setOverridesTick(n => n + 1); }, [appSettings.dateOrder]);
   useEffect(() => {
     const choice = fontChoiceOf(appSettings);
     setAppTextFont(fontFamilyForChoice(choice));

@@ -6,6 +6,7 @@ import type { Connection } from './connection';
 import type { FriendStore, LinkKind } from './friends';
 import type { FriendIdentity, Identity } from './identity';
 import { makeRendezvousRecord, openRendezvousRecord, rendezvousNamespace } from './rendezvous';
+import type { RendezvousKind } from './rendezvous';
 import { Friend, NetMessage, PROTO_VERSION, RENDEZVOUS_TTL_SECONDS } from './types';
 import { isAcceptedDevice, isAcceptedFriend } from './friendState';
 
@@ -25,7 +26,8 @@ const generateFriendCode = (): string =>
   `${randomCodeGroup(4)}-${randomCodeGroup(4)}-${randomCodeGroup(4)}`;
 const generateSyncCode = (): string =>
   `${randomCodeGroup(5)}-${randomCodeGroup(5)}-${randomCodeGroup(5)}-${randomCodeGroup(5)}`;
-const namespaceFor = (code: string, kind: LinkKind): string => rendezvousNamespace(code, kind === 'device' ? 'sync' : 'friend');
+const rendezvousKind = (kind: LinkKind): RendezvousKind => (kind === 'device' ? 'sync' : 'friend');
+const namespaceFor = (code: string, kind: LinkKind): string => rendezvousNamespace(code, rendezvousKind(kind));
 
 export interface ActiveCode {
   code: string;
@@ -62,7 +64,7 @@ export class Pairing {
     const self = await this.deps.ensureIdentity();
     const code = kind === 'device' ? generateSyncCode() : generateFriendCode();
     const namespace = namespaceFor(code, kind);
-    const record = makeRendezvousRecord(self);
+    const record = makeRendezvousRecord(self, code, rendezvousKind(kind));
     await this.deps.conn.rendezvousRegister(namespace, record, RENDEZVOUS_TTL_SECONDS);
     this.active[kind] = { code, namespace, expiresAt: Date.now() + RENDEZVOUS_TTL_SECONDS * 1000 };
     const prev = this.codeTimers[kind];
@@ -75,7 +77,6 @@ export class Pairing {
   async republishActiveCode(): Promise<void> {
     const self = this.deps.identity();
     if (!this.deps.conn.hasClient() || !self) return;
-    const record = makeRendezvousRecord(self);
     for (const kind of ['friend', 'device'] as const) {
       const a = this.active[kind];
       if (!a) continue;
@@ -85,7 +86,7 @@ export class Pairing {
       }
       try {
         const remainingSec = Math.max(1, Math.round((a.expiresAt - Date.now()) / 1000));
-        await this.deps.conn.rendezvousRegister(a.namespace, record, remainingSec);
+        await this.deps.conn.rendezvousRegister(a.namespace, makeRendezvousRecord(self, a.code, rendezvousKind(kind)), remainingSec);
       } catch (e) {
         logError('network', e);
       }
@@ -111,7 +112,7 @@ export class Pairing {
     const namespace = namespaceFor(code, kind);
     const record = await this.deps.conn.rendezvousLookup(namespace);
     if (!record) throw new Error('code not found or expired');
-    const id = openRendezvousRecord(record);
+    const id = openRendezvousRecord(record, code, rendezvousKind(kind));
     if (!id) throw new Error('invalid record');
     if (id.peerId === self.peerId) {
       const mine = this.active[kind]?.code;
@@ -197,13 +198,13 @@ export class Pairing {
       now - (f.initStartedAt || f.addedAt || 0) < config().connection.pendingLinkWatchMs);
     if (!waiting) return;
     this.deps.conn.probeLink();
+    this.resendPendingHandshakes();
     if (!this.deps.syncBusy()) this.deps.restartPendingClones();
   }
 
   retryPendingLinks(): void {
     for (const f of this.deps.friends.all()) {
       if (f.kind !== 'device' || f.status !== 'entered_theirs') continue;
-      if (!this.deps.conn.isReachable(f.peerId)) continue;
       this.sendHandshake(f);
     }
   }

@@ -56,6 +56,17 @@ const streamInto = (path: string, size: number): Promise<Uint8Array> =>
     }).catch(e => { if (!settled) { settled = true; reject(e); } });
   });
 
+export const statReadable = async (...paths: (string | undefined)[]): Promise<{path: string; size: number}> => {
+  let lastErr: unknown = new Error('no readable path');
+  for (const p of expandAll(paths)) {
+    try {
+      const size = Number((await ReactNativeBlobUtil.fs.stat(p)).size);
+      if (Number.isFinite(size) && size > 0) return {path: p, size};
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr;
+};
+
 export const readFileBytes = async (...paths: (string | undefined)[]): Promise<Uint8Array> => {
   let lastErr: unknown = new Error('no readable path');
   for (const p of expandAll(paths)) {

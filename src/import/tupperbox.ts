@@ -7,12 +7,13 @@ import {readFileText} from '../utils/fileBytes';
 import {log} from '../utils/log';
 import {mergeForeignMember, finalizeMemberReplace, claimGroup, getStoredList, getStoredMembers, localIds} from './convert';
 import {confirmImport} from './confirm';
+import {downloadAvatarsTo} from './restoreCommon';
 import {asArray} from './formats';
 import type {TbTupper, TbGroup} from './formats';
 import type {ExtImportCtx} from './preview';
 import {isTupperboxExport} from './detect';
 
-export type TupperboxCtx = ExtImportCtx;
+export type TupperboxCtx = ExtImportCtx & {setRestoreProgress: (label: string) => void};
 
 export const handleTupperboxPick = async (ctx: TupperboxCtx) => {
   const {setRestoreError, setExtPreview, setImportStatus, setImportMsg, t, setImportSource} = ctx;
@@ -81,6 +82,15 @@ export const handleTupperboxConfirm = (ctx: TupperboxCtx) => {
           });
         });
         await store.set(KEYS.members, finalizeMemberReplace(merged, idMap, importMode));
+        if (extSel.avatars) {
+          const urls = new Map<string, string>();
+          tuppers.forEach(tp => {
+            const localId = idMap.get(String(tp?.id));
+            const url = String(tp?.avatar_url || '');
+            if (localId && /^https?:\/\//i.test(url)) urls.set(localId, url);
+          });
+          await downloadAvatarsTo(urls, ctx);
+        }
       }
 
       setImportStatus('success'); setImportMsg(t('share.importComplete'));

@@ -26,7 +26,7 @@ type Argon2idHook = (password: string, salt: Uint8Array) => Promise<Uint8Array>;
 
 let fastKdfCheck: Promise<boolean> | null = null;
 
-const hasLoneSurrogate = (s: string): boolean => {
+export const hasLoneSurrogate = (s: string): boolean => {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     if (c < 0xd800 || c > 0xdfff) continue;

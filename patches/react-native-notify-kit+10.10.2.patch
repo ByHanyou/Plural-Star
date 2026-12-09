@@ -1,0 +1,54 @@
+diff --git a/node_modules/react-native-notify-kit/android/src/main/java/app/notifee/core/ForegroundService.java b/node_modules/react-native-notify-kit/android/src/main/java/app/notifee/core/ForegroundService.java
+index 02fdacd..d86020c 100644
+--- a/node_modules/react-native-notify-kit/android/src/main/java/app/notifee/core/ForegroundService.java
++++ b/node_modules/react-native-notify-kit/android/src/main/java/app/notifee/core/ForegroundService.java
+@@ -517,19 +517,30 @@ public class ForegroundService extends Service {
+           }
+           scheduleStop();
+         }
+-        throw e;
++        Logger.w(TAG, "startForegroundService() failed; posting notification without FGS", e);
++        postWithoutService(context, hashCode, notification);
++        return;
+       }
+       synchronized (sLifecycleLock) {
+         if (component != null) {
+           acceptStart(request);
+         } else if (!request.accepted) {
+           sPendingStarts.remove(requestId);
+         }
+         scheduleStop();
+       }
+     }
+   }
+
++  @SuppressLint("MissingPermission")
++  private static void postWithoutService(Context context, int hashCode, Notification notification) {
++    try {
++      NotificationManagerCompat.from(context).notify(hashCode, notification);
++    } catch (Exception notifyError) {
++      Logger.e(TAG, "Fallback notify() after failed foreground service start also failed", notifyError);
++    }
++  }
++
+   // Caller holds sLifecycleLock. Delivery itself can prove acceptance before Context returns.
+   // A late reply never cancels a STOP ordered after this START was reserved/delivered.
+   private static void acceptStart(StartRequest request) {
+diff --git a/node_modules/react-native-notify-kit/android/src/main/java/app/notifee/core/ReceiverService.java b/node_modules/react-native-notify-kit/android/src/main/java/app/notifee/core/ReceiverService.java
+index 277d7c3..a36607e 100644
+--- a/node_modules/react-native-notify-kit/android/src/main/java/app/notifee/core/ReceiverService.java
++++ b/node_modules/react-native-notify-kit/android/src/main/java/app/notifee/core/ReceiverService.java
+@@ -157,13 +157,6 @@ public class ReceiverService extends Service {
+
+     NotificationModel notificationModel = NotificationModel.fromBundle(notification);
+
+-    // On Android 14+, users can dismiss foreground service notifications even with ongoing: true.
+-    // If the dismissed notification belongs to the active foreground service, re-post it
+-    // so the user remains aware of the running service.
+-    if (ForegroundService.repostIfActive(notificationModel.getId())) {
+-      return;
+-    }
+-
+     EventBus.post(new NotificationEvent(TYPE_DISMISSED, notificationModel));
+   }
+

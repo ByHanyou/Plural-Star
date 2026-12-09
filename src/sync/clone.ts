@@ -5,7 +5,7 @@ import { decodeBase64, encodeBase64 } from '../network/bytes';
 import type { FriendStore } from '../network/friends';
 import { getDeviceIdentity, Identity, loadOrCreateIdentity, resetIdentityCache } from '../network/identity';
 import { sanitizeInboundFriend } from '../network/inbound';
-import { Friend, IDENTITY_STORAGE_KEY, NetMessage, NetworkSettings, PROTO_VERSION, StoredIdentity } from '../network/types';
+import { ADOPT_PROTO_VERSION, Friend, IDENTITY_STORAGE_KEY, NetMessage, NetworkSettings, StoredIdentity } from '../network/types';
 import { isAcceptedDevice } from '../network/friendState';
 import { SyncService } from './service';
 import { pacedSender, sendSyncItems, SyncItem } from './transfer';
@@ -103,7 +103,7 @@ export class CloneService {
       });
       await send({t: 'sync', keys: {}, init: true, initDone: true});
       const stored = await this.deps.storage.get<StoredIdentity>(IDENTITY_STORAGE_KEY, null);
-      const adoptCapable = (dev.peerV ?? 0) >= PROTO_VERSION;
+      const adoptCapable = (dev.peerV ?? 0) >= ADOPT_PROTO_VERSION;
       if (adoptCapable && stored?.edSecretKey && stored?.boxSecretKey) {
         await send({
           t: 'device_adopt',

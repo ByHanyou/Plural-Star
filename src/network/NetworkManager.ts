@@ -25,6 +25,7 @@ import { MirrorInbound } from './mirror/request';
 import { MirrorServe } from './mirror/serve';
 import { SendStatus } from './NodeClient';
 import { Pairing } from './pairing';
+import { ReplayGuard } from './replay';
 import { IncomingDM, Router } from './router';
 import { resolveNetwork } from './defaultNetwork';
 import {
@@ -38,6 +39,7 @@ import {
   MirrorFeature,
   MirrorCacheEntry,
   MIRROR_CACHE_PREFIX,
+  MID_PROTO_VERSION,
 } from './types';
 import { friendNotifyLevel, isAcceptedDevice, isAcceptedFriend } from './friendState';
 
@@ -86,25 +88,30 @@ class NetworkManagerImpl {
     notify: () => this.notify(),
   });
 
+  private readonly replay = new ReplayGuard(this.storage);
+
   private readonly conn: Connection = new Connection({
     identity: () => this.identity,
     subId: () => this.subId,
     settings: () => this.settings,
     friendKey: peerId => this.friends.find(peerId)?.boxPublicKey ?? null,
+    presencePeers: () => this.friends.all().filter(f => isAcceptedFriend(f) || isAcceptedDevice(f)).map(f => f.peerId),
+    allowsPresence: peerId => {
+      const f = this.friends.find(peerId);
+      return !!f && (isAcceptedFriend(f) || isAcceptedDevice(f));
+    },
+    acceptOnce: (peerId, mid, sentAt) => this.replay.accept(peerId, mid, sentAt),
+    requiresMid: peerId => (this.friends.find(peerId)?.peerV ?? 0) >= MID_PROTO_VERSION,
     notify: () => this.notify(),
     onOnline: () => this.onOnline(),
     onPeerOnline: peerId => this.onPeerOnline(peerId),
     onPeerOffline: peerId => {
       if (this.friends.find(peerId)) this.notify();
     },
-    afterPeersRefreshed: () => {
-      for (const f of this.friends.all()) {
-        if (isAcceptedFriend(f) && this.conn.isOnline(f.peerId)) this.mirrorServe.refreshIfStale(f.peerId);
-      }
-    },
     route: (sender, msg) => this.router.route(sender, msg),
     onResume: () => this.pairing.resendPendingHandshakes(),
     http: (url, req, timeoutMs) => this.platform.http(url, req, timeoutMs),
+    openSocket: (url, token) => this.platform.openSocket(url, token),
   });
 
   private readonly fronts: FrontShareService = new FrontShareService({
@@ -127,6 +134,8 @@ class NetworkManagerImpl {
     loadPrivacyBuckets: () => this.fronts.loadPrivacyBuckets(),
     visibleFront: buckets => this.fronts.gatewayVisibleFront(buckets),
     currentFront: () => this.fronts.current,
+    frontKnown: () => this.fronts.known,
+    scopedFront: (buckets, peerId) => this.fronts.scopedFrontFor(buckets, peerId),
   });
 
   private readonly sync: SyncService = new SyncService({
@@ -306,6 +315,7 @@ class NetworkManagerImpl {
       enabled: false,
     };
     await this.friends.load();
+    await this.replay.load();
     this.subId = await getDeviceSubId();
     await this.fronts.load();
     if (this.friends.all().length > 0) this.friends.persistSoon();
@@ -326,6 +336,7 @@ class NetworkManagerImpl {
     this.cloneExpiryTimer = setInterval(() => {
       this.clone.expireStaleClones();
       this.pairing.keepPendingLinksAlive();
+      this.conn.refreshPresence();
       this.sync.pruneStaleChunks();
       this.mirrorGifs.pruneStale();
     }, 60 * 1000);
@@ -345,7 +356,7 @@ class NetworkManagerImpl {
 
   private onOnline(): void {
     this.clone.expireStaleClones();
-    this.conn.refreshOnlinePeers();
+    this.conn.refreshPresence();
     this.pairing.republishActiveCode();
     this.pairing.resendPendingConnects();
     this.clone.restartPendingClones();
@@ -360,7 +371,6 @@ class NetworkManagerImpl {
   private onPeerOnline(peerId: string): void {
     const f = this.friends.find(peerId);
     if (!f) return;
-    if (f.status === 'entered_theirs') this.pairing.sendConnectTo(peerId, f.kind, false).catch(e => log.debug('network', e));
     if (isAcceptedDevice(f)) {
       if (f.initRole === 'source' && f.initPending) this.clone.doInitClonePush(peerId).catch(e => logError('sync', e));
       if (!f.initPending) this.sync.sendSyncReqTo(peerId).catch(e => log.debug('sync', e));
@@ -382,6 +392,7 @@ class NetworkManagerImpl {
     this.friends.reset();
     this.fronts.reset();
     this.gateway.reset();
+    await this.replay.reset();
     this.identity = await loadOrCreateIdentity();
     this.subId = await getDeviceSubId();
     this.conn.setStatus('disabled');

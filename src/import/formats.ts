@@ -5,6 +5,8 @@ export interface SpUserDoc {
   name?: string;
   desc?: string;
   description?: string;
+  avatarUrl?: string;
+  avatarUuid?: string;
   content?: SpUserDoc;
 }
 
@@ -23,6 +25,7 @@ export interface SpMemberDoc {
   info?: Record<string, unknown>;
   fields?: Record<string, unknown>;
   customFields?: Record<string, unknown>;
+  private?: boolean;
   content?: SpMemberDoc;
 }
 
@@ -34,6 +37,7 @@ export interface SpSwitchContent {
   endTime?: number | string | null;
   live?: boolean;
   comment?: string;
+  customStatus?: string;
 }
 
 export interface SpSwitchDoc extends SpSwitchContent {
@@ -47,9 +51,39 @@ export interface SpGroupDoc {
   id?: string;
   name?: string;
   color?: string;
+  desc?: string;
+  parent?: string;
   members?: string[];
   content?: SpGroupDoc;
 }
+
+export interface SpCustomFrontDoc {
+  _id?: string;
+  uid?: string;
+  name?: string;
+  desc?: string;
+  color?: string;
+  avatarUrl?: string;
+  avatarUuid?: string;
+  private?: boolean;
+}
+
+export interface SpNoteDoc { _id?: unknown; title?: string; note?: string; member?: unknown; date?: number | string }
+export interface SpCommentDoc { time?: number | string; text?: string; documentId?: unknown; collection?: string }
+export interface SpPollDoc {
+  _id?: unknown;
+  name?: string;
+  desc?: string;
+  endTime?: number | string | null;
+  custom?: boolean;
+  options?: {name?: string}[];
+  votes?: {id?: unknown; vote?: string; comment?: string}[];
+  lastOperationTime?: number;
+}
+export interface SpBoardDoc { title?: string; message?: string; writtenBy?: unknown; writtenFor?: unknown; read?: boolean; writtenAt?: number | string }
+export interface SpChannelDoc { _id?: unknown; name?: string }
+export interface SpChannelCategoryDoc { _id?: unknown; name?: string; channels?: unknown[] }
+export interface SpChatMessageDoc { _id?: unknown; message?: string; channel?: unknown; writer?: unknown; writtenAt?: number | string; replyTo?: unknown }
 
 export interface SpFieldDoc {
   _id?: unknown;
@@ -68,6 +102,14 @@ export interface SpExportFile {
   frontHistory?: SpSwitchDoc[];
   groups?: SpGroupDoc[];
   customFields?: SpFieldDoc[];
+  frontStatuses?: SpCustomFrontDoc[];
+  notes?: SpNoteDoc[];
+  comments?: SpCommentDoc[];
+  polls?: SpPollDoc[];
+  boardMessages?: SpBoardDoc[];
+  channels?: SpChannelDoc[];
+  channelCategories?: SpChannelCategoryDoc[];
+  chatMessages?: SpChatMessageDoc[];
 }
 
 export interface PkSystem {
@@ -75,6 +117,8 @@ export interface PkSystem {
   uuid?: string;
   name?: string | null;
   description?: string | null;
+  avatar_url?: string | null;
+  banner?: string | null;
 }
 
 export interface PkMember {
@@ -89,6 +133,9 @@ export interface PkMember {
   banner?: string | null;
   proxy_tags?: {prefix?: string | null; suffix?: string | null}[];
   keep_proxy?: boolean;
+  birthday?: string | null;
+  created?: string | null;
+  privacy?: {visibility?: string | null} | null;
 }
 
 export interface PkSwitch {
@@ -102,6 +149,7 @@ export interface PkGroup {
   uuid?: string;
   name?: string | null;
   display_name?: string | null;
+  description?: string | null;
   color?: string | null;
   members?: string[];
 }
@@ -244,6 +292,7 @@ export interface PsSystem {
   color?: string;
   avatar_media_path?: string;
   banner_media_path?: string;
+  system_term?: string;
 }
 
 export interface PsFieldValue {
@@ -268,6 +317,8 @@ export interface PsMember {
   custom_field_values?: PsFieldValue[];
   created_at?: string;
   private?: boolean;
+  sort_order?: number;
+  proxy_tags?: {prefix: string | null; suffix: string | null}[];
 }
 
 export interface PsFront {
@@ -286,6 +337,7 @@ export interface PsFieldDef {
   field_type?: string;
   is_multiple?: boolean;
   values?: unknown[];
+  supports_markdown?: boolean;
 }
 
 export interface PsGroup {
@@ -293,6 +345,8 @@ export interface PsGroup {
   name?: string;
   color?: string;
   description?: string;
+  parent_id?: unknown;
+  sort_order?: number;
 }
 
 export interface PsJournalEntry {
@@ -305,6 +359,23 @@ export interface PsJournalEntry {
   members?: PsRef[];
   member_id?: unknown;
   author_member_ids?: unknown[];
+  hashtags?: string[];
+  pinned?: boolean;
+}
+
+export interface PsNoteboardPost {
+  member_id?: unknown;
+  author_member_id?: unknown;
+  content?: string;
+  created_at?: string;
+  pinned?: boolean;
+}
+
+export interface PsMood {
+  mood?: string;
+  member_id?: unknown;
+  started_at?: string;
+  ended_at?: string | null;
 }
 
 export interface PsMessage {
@@ -320,6 +391,8 @@ export interface PsChannel {
   name?: string;
   created_at?: string;
   messages?: PsMessage[];
+  category?: string;
+  sort_order?: number;
 }
 
 export interface PsPollOption {
@@ -337,6 +410,7 @@ export interface PsPoll {
   closed?: boolean;
   closes_at?: string;
   options?: PsPollOption[];
+  allows_multiple_votes?: boolean;
 }
 
 export interface PsRelationshipType {
@@ -366,13 +440,16 @@ export interface PsExport {
   polls?: PsPoll[];
   relationship_types?: PsRelationshipType[];
   relationships?: PsRelationship[];
+  noteboards?: PsNoteboardPost[];
+  moods?: PsMood[];
+  extra_systems?: {name: string; member_ids: unknown[]}[];
 }
 
 export interface OpAsset { id?: unknown; uri?: string }
-export interface OpSystem { id?: unknown; name?: string; description?: string; color?: string; avatar_asset_id?: unknown; banner_asset_id?: unknown }
-export interface OpTerm { id?: unknown; kind?: string; name?: string }
+export interface OpSystem { id?: unknown; name?: string; description?: string; color?: string; avatar_asset_id?: unknown; banner_asset_id?: unknown; extensions?: unknown }
+export interface OpTerm { id?: unknown; kind?: string; name?: string; extensions?: {is_default?: unknown} | null }
 export interface OpAssignment { subject_type?: string; subject_id?: unknown; term_id?: unknown }
-export interface OpField { id?: unknown; name?: string; field_type?: string }
+export interface OpField { id?: unknown; name?: string; field_type?: string; supports_markdown?: unknown; sort_order?: unknown }
 export interface OpFieldValue { member_id?: unknown; subject_id?: unknown; custom_field_id?: unknown; field_id?: unknown; field_name?: string; value?: unknown }
 export interface OpGroupMembership { member_id?: unknown; group_id?: unknown }
 export interface OpMember {
@@ -389,6 +466,8 @@ export interface OpMember {
   created_at?: string;
   privacy?: {visibility?: unknown};
   extensions?: {profile_visibility?: unknown};
+  sort_order?: unknown;
+  proxy_tags?: unknown;
 }
 export interface OpFrontAssignment { member_id?: unknown; front_role?: string; note?: string }
 export interface OpPeriod {
@@ -399,12 +478,14 @@ export interface OpPeriod {
   note?: string;
   assignments?: OpFrontAssignment[];
 }
-export interface OpNote { id?: unknown; title?: string; body?: string; created_at?: string; entry_date?: string; member_id?: unknown; author_member_ids?: unknown[] }
-export interface OpConversation { id?: unknown; name?: string; title?: string }
+export interface OpNote { id?: unknown; title?: string; body?: string; created_at?: string; entry_date?: string; member_id?: unknown; author_member_ids?: unknown[]; extensions?: unknown }
+export interface OpConversation { id?: unknown; name?: string; title?: string; category?: unknown; sort_order?: unknown }
 export interface OpChatMessage { id?: unknown; conversation_id?: unknown; member_id?: unknown; author_member_id?: unknown; body?: string; content?: string; created_at?: string }
-export interface OpGroup { id?: unknown; name?: string; color?: string; description?: string }
+export interface OpGroup { id?: unknown; name?: string; color?: string; description?: string; parent_group_id?: unknown; sort_order?: unknown }
+export interface OpBoardPost { id?: unknown; target_member_id?: unknown; author_member_id?: unknown; title?: unknown; body?: unknown; pinned?: unknown; created_at?: string }
 export interface OpRoot {
-  openplural_version: string;
+  openplural_version?: string;
+  pluralport_version?: string;
   members: OpMember[];
   front_periods: OpPeriod[];
   systems?: OpSystem[];
@@ -419,10 +500,12 @@ export interface OpRoot {
   chat?: {conversations?: OpConversation[]; messages?: OpChatMessage[]};
   polls?: {polls?: PsPoll[]};
   relationships?: {types?: PsRelationshipType[]; edges?: PsRelationship[]};
+  boards?: {posts?: OpBoardPost[]};
+  extensions?: unknown;
   exported_at?: string;
 }
 
-export interface AmSystem { uuid?: unknown; name?: string; description?: string }
+export interface AmSystem { uuid?: unknown; name?: string; description?: string; image?: unknown; parent?: unknown }
 export interface AmMember {
   uuid?: unknown;
   name?: string;
@@ -441,10 +524,11 @@ export interface AmMember {
   customFields?: unknown;
   dateCreated?: string | number;
 }
-export interface AmFront { member?: unknown; isMainFronter?: boolean; startTime?: string | number; endTime?: string | number | null; comment?: string; summary?: string }
+export interface AmFront { member?: unknown; isMainFronter?: boolean; startTime?: string | number; endTime?: string | number | null; comment?: string; summary?: string; customStatus?: string }
 export interface AmField { uuid?: unknown; name?: string; priority?: number }
 export interface AmTag { uuid?: unknown; name?: string; color?: string; type?: string; isArchived?: boolean }
-export interface AmPost { title?: string; body?: string; member?: unknown; members?: unknown; tags?: unknown[]; date?: string | number; isPinned?: boolean }
+export interface AmPost { title?: string; subtitle?: string; body?: string; member?: unknown; members?: unknown; tags?: unknown[]; date?: string | number; isPinned?: boolean; cover?: unknown; contentWarning?: string }
+export interface AmNote { title?: string; content?: string; date?: string | number; dateCreated?: string | number; isArchived?: boolean }
 export interface AmPollVote { member?: unknown; reason?: string }
 export interface AmPollEntry { choice?: string; votes?: AmPollVote[] }
 export interface AmBoardMessage extends AmPost { poll?: {entries?: AmPollEntry[]} }
@@ -456,6 +540,7 @@ export interface AmDatabase {
   tags?: AmTag[];
   journalPosts?: AmPost[];
   boardMessages?: AmBoardMessage[];
+  notes?: AmNote[];
 }
 export interface AmAppConfig { appConfig?: {defaultSystem?: unknown} }
 export interface AmExportJson {

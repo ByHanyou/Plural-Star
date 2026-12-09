@@ -44,6 +44,7 @@ export const KEYS = {
   medical: 'ps:medical',
   planner: 'ps:planner',
   lastLocation: 'ps:lastLocation',
+  lastLocationGps: 'ps:lastLocationGps',
 };
 
 const CRITICAL_KEYS = new Set([
@@ -101,7 +102,7 @@ export const listRecoverableBackups = async (): Promise<RecoverableEntry[]> => {
   try {
     const exists = await ReactNativeBlobUtil.fs.exists(BACKUP_DIR);
     if (!exists) return [];
-    const files = await ReactNativeBlobUtil.fs.lstat(BACKUP_DIR);
+    const files = await ReactNativeBlobUtil.fs.ls(BACKUP_DIR, {stats: true});
     const out: RecoverableEntry[] = [];
     for (const f of files) {
       if (f.type !== 'file' || !f.filename.endsWith('.json')) continue;

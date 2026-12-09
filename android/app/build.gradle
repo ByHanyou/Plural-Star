@@ -14,8 +14,8 @@ if (keystorePropsFile.exists()) {
 def signingSecret = { String name -> keystoreProps[name] ?: (project.findProperty(name) ?: '') }
 
 android {
-    namespace "com.pluralspace.app"
-    compileSdkVersion rootProject.ext.compileSdkVersion
+    namespace "com.pluralstar.app"
+    compileSdk rootProject.ext.compileSdkVersion
 
     buildFeatures {
         prefab true
@@ -25,8 +25,8 @@ android {
         applicationId "com.pluralspace.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 89
-        versionName "1.23.3"
+        versionCode 90
+        versionName "1.24.0"
     }
 
     signingConfigs {
@@ -61,10 +61,6 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -72,12 +68,18 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
-    implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.facebook.react:react-android")
     implementation("com.facebook.react:hermes-android")
-    implementation("com.facebook.fresco:animated-gif:3.6.0")
-    implementation("com.facebook.fresco:animated-webp:3.6.0")
-    implementation("com.facebook.fresco:webpsupport:3.6.0")
-    implementation("androidx.activity:activity:1.9.3")
+    implementation("com.facebook.fresco:animated-gif:3.7.0")
+    implementation("com.facebook.fresco:animated-webp:3.7.0")
+    implementation("com.facebook.fresco:webpsupport:3.7.0")
+    implementation("androidx.activity:activity:1.13.0")
 }

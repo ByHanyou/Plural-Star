@@ -39,7 +39,7 @@ let current: {lang: string; fn: (name: unknown) => string} | null = null;
 export const importNameKey = (name: unknown): string => {
   const lang = String(i18n.language || 'en');
   if (!current || current.lang !== lang) {
-    current = {lang, fn: makeImportNameKey((key, opts) => String(i18n.t(key, opts)), lang === 'en' ? ['en'] : [lang, 'en'])};
+    current = {lang, fn: makeImportNameKey((key, opts) => String(i18n.t(key, opts ?? {})), lang === 'en' ? ['en'] : [lang, 'en'])};
   }
   return current.fn(name);
 };

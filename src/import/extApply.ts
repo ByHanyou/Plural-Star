@@ -8,11 +8,13 @@ import {store, KEYS} from '../storage';
 import {saveBannerFromUrl} from '../utils/mediaUtils';
 import {parallelMap} from '../utils/concurrency';
 import {normalizeSpAvatarUrl, spAvatarCandidates, downloadFirstAvatar} from './spApi';
-import {convertSPSwitches, convertPKSwitches, finalizeMemberReplace, mergeForeignMember, mergeMediaIntoMembers, normHex, getStoredList, getStoredMembers, spFieldType, spFieldText, normId, localIds, ImportMode} from './convert';
+import {convertSPSwitches, convertPKSwitches, finalizeMemberReplace, mergeForeignMember, mergeMediaIntoMembers, normHex, getStoredList, getStoredMembers, spFieldType, spFieldText, normId, localIds, msOf, pkBirthdayType, pkBirthdayValue, ImportMode} from './convert';
+import {claimCustomFront, spSwitchesWithNotes} from './spExtras';
 import {confirmImport} from './confirm';
 import {isImportStopped} from './progress';
-import {applyImportedHistory} from './restoreCommon';
-import type {SpFieldDoc} from './formats';
+import {applyImportedHistory, applySpExtras} from './restoreCommon';
+import {asArray} from './formats';
+import type {SpFieldDoc, SpExportFile, SpCustomFrontDoc} from './formats';
 import type {ExtPreview, PluralKitPreview, SimplyPluralPreview} from './preview';
 
 export type ExtApplyCtx = {
@@ -37,12 +39,16 @@ interface ExtMemberRow {
   avatarUrls: string[];
   bannerUrl: string;
   info: Record<string, unknown> | null;
+  customFront?: boolean;
+  birthday?: string;
 }
 
 interface ExtGroupRow {
   externalId: string;
   name: string;
   color: string | undefined;
+  description?: string;
+  parentExtId?: string;
   memberIds: string[];
 }
 
@@ -50,25 +56,40 @@ interface ExtSource {
   isPK: boolean;
   systemName: string | undefined;
   systemDescription: string | undefined;
+  systemAvatarUrls: string[];
+  systemBannerUrl?: string;
   members: ExtMemberRow[];
   groups: ExtGroupRow[];
   customFields: SpFieldDoc[];
   switchCount: number;
   convertSwitches: (idMap: ReadonlyMap<string, string>) => HistoryEntry[];
+  spData?: SpExportFile;
 }
+
+const httpOrEmpty = (v: unknown): string => {
+  const s = String(v || '').trim();
+  return /^https?:\/\//i.test(s) ? s : '';
+};
 
 const pkSource = (p: PluralKitPreview, extSel: Record<string, boolean>, t: TFunction): ExtSource => ({
   isPK: true,
   systemName: p.system.name || undefined,
   systemDescription: p.system.description || undefined,
+  systemAvatarUrls: httpOrEmpty(p.system.avatar_url) ? [httpOrEmpty(p.system.avatar_url)] : [],
+  systemBannerUrl: httpOrEmpty(p.system.banner),
   members: p.members.map(m => {
     const extId = m.uuid || m.id || '';
+    const name = (extSel.displayNames ? (m.display_name || m.name) : (m.name || m.display_name)) || t('common.unknown');
+    const other = String((extSel.displayNames ? m.name : m.display_name) || '').trim();
     const incoming: Partial<Member> = {
-      name: (extSel.displayNames ? (m.display_name || m.name) : (m.name || m.display_name)) || t('common.unknown'),
+      name,
       pronouns: m.pronouns || '',
       color: normHex(m.color),
       description: m.description || '',
       archived: undefined,
+      ...(other && other !== name ? {nickname: other} : {}),
+      ...(msOf(m.created) ? {createdAt: msOf(m.created)} : {}),
+      ...(m.privacy?.visibility ? {private: m.privacy.visibility === 'private'} : {}),
     };
     if (Array.isArray(m.proxy_tags)) incoming.pkProxyTags = m.proxy_tags;
     if (typeof m.avatar_url === 'string' && m.avatar_url) incoming.pkAvatarUrl = m.avatar_url;
@@ -85,12 +106,14 @@ const pkSource = (p: PluralKitPreview, extSel: Record<string, boolean>, t: TFunc
       avatarUrls: avatar ? [avatar] : [],
       bannerUrl: banner.startsWith('http') ? banner : '',
       info: null,
+      birthday: String(m.birthday || '').trim() || undefined,
     };
   }),
   groups: p.groups.map((g, i) => ({
     externalId: g.uuid || g.id || '',
     name: g.name || g.display_name || t('share.groupN', {n: i + 1}),
     color: g.color ? normHex(g.color) : undefined,
+    description: String(g.description || '').trim() || undefined,
     memberIds: Array.isArray(g.members) ? g.members : [],
   })),
   customFields: [],
@@ -101,44 +124,74 @@ const pkSource = (p: PluralKitPreview, extSel: Record<string, boolean>, t: TFunc
 const spSource = (p: SimplyPluralPreview, t: TFunction): ExtSource => {
   const sys = p.system;
   const spFallbackUid = String((sys.id || sys.uid || sys.content?.uid) || p.members.find(x => x.content?.uid || x.uid)?.content?.uid || p.members.find(x => x.uid)?.uid || '');
+  const memberRows: ExtMemberRow[] = p.members.map(m => {
+    const extId = m._id || m.id || '';
+    const c = m.content;
+    const priv = c?.private ?? m.private;
+    const incoming: Partial<Member> = {
+      name: c?.name || m.name || t('common.unknown'),
+      pronouns: c?.pronouns || m.pronouns || '',
+      color: normHex(c?.color || m.color),
+      description: c?.desc || m.desc || '',
+      archived: (c?.archived ?? m.archived) ? true : undefined,
+      ...((c?.role || m.role) ? {role: c?.role || m.role} : {}),
+      ...(typeof priv === 'boolean' ? {private: priv} : {}),
+    };
+    const info = c?.info || m.info || c?.fields || m.fields || c?.customFields || m.customFields;
+    return {
+      extId,
+      aliasId: '',
+      matchName: c?.name || m.name || '',
+      incoming,
+      avatarUrls: spAvatarCandidates(c || m, spFallbackUid),
+      bannerUrl: '',
+      info: info && typeof info === 'object' ? info : null,
+    };
+  });
+  const customFrontRows: ExtMemberRow[] = asArray<SpCustomFrontDoc>(p.data?.frontStatuses).flatMap(cf => {
+    const extId = normId(cf?._id);
+    const name = String(cf?.name || '').trim();
+    if (!extId || !name) return [];
+    return [{
+      extId,
+      aliasId: '',
+      matchName: name,
+      incoming: {
+        name,
+        description: String(cf.desc || ''),
+        color: normHex(cf.color),
+        isCustomFront: true,
+        ...(typeof cf.private === 'boolean' ? {private: cf.private} : {}),
+      },
+      avatarUrls: spAvatarCandidates(cf, spFallbackUid),
+      bannerUrl: '',
+      info: null,
+      customFront: true,
+    }];
+  });
   return {
     isPK: false,
     systemName: sys.content?.username || sys.content?.name || sys.username || sys.name || undefined,
     systemDescription: sys.content?.desc || sys.content?.description || sys.description || undefined,
-    members: p.members.map(m => {
-      const extId = m._id || m.id || '';
-      const c = m.content;
-      const incoming: Partial<Member> = {
-        name: c?.name || m.name || t('common.unknown'),
-        pronouns: c?.pronouns || m.pronouns || '',
-        color: normHex(c?.color || m.color),
-        description: c?.desc || m.desc || '',
-        archived: (c?.archived ?? m.archived) ? true : undefined,
-        role: c?.role || m.role || '',
-      };
-      const info = c?.info || m.info || c?.fields || m.fields || c?.customFields || m.customFields;
-      return {
-        extId,
-        aliasId: '',
-        matchName: c?.name || m.name || '',
-        incoming,
-        avatarUrls: spAvatarCandidates(c || m, spFallbackUid),
-        bannerUrl: '',
-        info: info && typeof info === 'object' ? info : null,
-      };
-    }),
+    systemAvatarUrls: spAvatarCandidates(sys.content || sys, spFallbackUid),
+    members: [...memberRows, ...customFrontRows],
     groups: p.groups.map((g, i) => {
       const contentMembers = g.content?.members;
+      const parent = normId(g.content?.parent ?? g.parent);
+      const description = String(g.content?.desc ?? g.desc ?? '').trim();
       return {
         externalId: g.id || g._id || '',
         name: g.content?.name || g.name || t('share.groupN', {n: i + 1}),
-        color: g.content?.color || undefined,
+        color: g.content?.color || g.color || undefined,
+        ...(description ? {description} : {}),
+        ...(parent && parent !== 'root' ? {parentExtId: parent} : {}),
         memberIds: Array.isArray(contentMembers) ? contentMembers : (Array.isArray(g.members) ? g.members : []),
       };
     }),
     customFields: p.customFields,
     switchCount: p.switches.length,
-    convertSwitches: idMap => convertSPSwitches(p.switches, idMap),
+    convertSwitches: idMap => convertSPSwitches(p.data ? spSwitchesWithNotes(p.data) : p.switches, idMap),
+    spData: p.data,
   };
 };
 
@@ -151,7 +204,16 @@ export const handleExtImport = (ctx: ExtApplyCtx) => {
   confirmImport(t, importMode, async () => {
     try {
       if (extSel.system) {
-        await store.set(KEYS.system, {...system, name: src.systemName || system.name, description: src.systemDescription || system.description});
+        let nextSystem: SystemInfo = {...system, name: src.systemName || system.name, description: src.systemDescription || system.description};
+        if (extSel.avatars && src.systemAvatarUrls.length > 0) {
+          const avatar = await downloadFirstAvatar('system-avatar', src.systemAvatarUrls);
+          if (avatar) nextSystem = {...nextSystem, avatar};
+        }
+        if (extSel.banners && src.systemBannerUrl) {
+          const banner = await saveBannerFromUrl('system-banner', src.systemBannerUrl).catch(e => { log.debug('ext-import', e); return undefined; });
+          if (banner) nextSystem = {...nextSystem, banner};
+        }
+        await store.set(KEYS.system, nextSystem);
       }
       const idMap = new Map<string, string>();
       if (extSel.members && src.members.length > 0) {
@@ -159,6 +221,7 @@ export const handleExtImport = (ctx: ExtApplyCtx) => {
         src.members.forEach(row => {
           const {extId, aliasId, incoming} = row;
           if (extId) {
+            if (row.customFront) claimCustomFront(merged, extId, String(incoming.name || ''));
             const localId = mergeForeignMember(merged, idMap, extId, incoming);
             if (aliasId) idMap.set(aliasId, localId);
             return;
@@ -208,6 +271,25 @@ export const handleExtImport = (ctx: ExtApplyCtx) => {
               await store.set(KEYS.members, mergeMediaIntoMembers(await getStoredMembers(), 'banner', bannerResults));
             }
           }
+        }
+        const birthdays = src.members.flatMap(row => {
+          const localId = row.extId ? idMap.get(row.extId) : undefined;
+          return localId && row.birthday ? [{localId, raw: row.birthday}] : [];
+        });
+        if (extSel.customFields && birthdays.length > 0) {
+          const existingDefs = await getStoredList<CustomFieldDef>(KEYS.customFieldDefs);
+          const fieldName = t('share.birthdayField');
+          let def = existingDefs.find(d => importNameKey(d.name) === importNameKey(fieldName));
+          if (!def) {
+            def = {id: uid(), name: fieldName, type: pkBirthdayType(birthdays.map(b => b.raw)), sortOrder: existingDefs.length};
+            await store.set(KEYS.customFieldDefs, [...existingDefs, def]);
+          }
+          const fieldId = def.id;
+          const values = new Map(birthdays.map(b => [b.localId, pkBirthdayValue(b.raw, def.type)]));
+          await store.set(KEYS.members, (await getStoredMembers()).map(lm => {
+            const v = values.get(lm.id);
+            return v ? {...lm, customFields: withFieldValue(lm.customFields || [], fieldId, v)} : lm;
+          }));
         }
         if (!isPK && extSel.customFields && src.customFields.length > 0) {
           const existingDefs = await getStoredList<CustomFieldDef>(KEYS.customFieldDefs);
@@ -287,6 +369,7 @@ export const handleExtImport = (ctx: ExtApplyCtx) => {
           const mergedGroups: MemberGroup[] = [...existingGroups];
           let groupsChanged = false;
           const groupMemberMap = new Map<string, string[]>();
+          const groupByExt = new Map<string, string>();
           src.groups.forEach(g => {
             const {externalId, name: gName, color: gColor, memberIds: externalMembers} = g;
             if (!gName || !externalId) return;
@@ -294,17 +377,27 @@ export const handleExtImport = (ctx: ExtApplyCtx) => {
             const bySource = mergedGroups.findIndex(eg => eg.sourceId === srcId);
             const byName = bySource < 0 ? mergedGroups.findIndex(eg => !eg.sourceId && importNameKey(eg.name) === importNameKey(gName)) : -1;
             const idx = bySource >= 0 ? bySource : byName;
+            const extra = g.description ? {description: g.description} : {};
             let localId: string;
             if (idx >= 0) {
               localId = mergedGroups[idx].id;
-              mergedGroups[idx] = {...mergedGroups[idx], name: gName, color: gColor ?? mergedGroups[idx].color, sourceId: srcId};
+              mergedGroups[idx] = {...mergedGroups[idx], name: gName, color: gColor ?? mergedGroups[idx].color, sourceId: srcId, ...extra};
               groupsChanged = true;
             } else {
               localId = uid();
-              mergedGroups.push({id: localId, name: gName, color: gColor, sourceId: srcId});
+              mergedGroups.push({id: localId, name: gName, color: gColor, sourceId: srcId, ...extra});
               groupsChanged = true;
             }
+            groupByExt.set(externalId, localId);
             groupMemberMap.set(localId, externalMembers);
+          });
+          src.groups.forEach(g => {
+            if (!g.parentExtId) return;
+            const child = groupByExt.get(g.externalId);
+            const parent = groupByExt.get(g.parentExtId);
+            if (!child || !parent || child === parent) return;
+            const at = mergedGroups.findIndex(x => x.id === child);
+            if (at >= 0) { mergedGroups[at] = {...mergedGroups[at], parentId: parent}; groupsChanged = true; }
           });
           if (groupsChanged) await store.set(KEYS.groups, mergedGroups);
           if (groupMemberMap.size > 0) {
@@ -329,6 +422,7 @@ export const handleExtImport = (ctx: ExtApplyCtx) => {
         if (extSel.frontHistory && src.switchCount > 0) {
           await applyImportedHistory(src.convertSwitches(idMap), ctx);
         }
+        if (!isPK && src.spData) await applySpExtras(src.spData, idMap, {journal: extSel.journal, mailbox: extSel.mailbox, chat: extSel.chat, polls: extSel.polls});
       } else if (extSel.frontHistory && src.switchCount > 0) {
         const existingIdMap = new Map<string, string>();
         src.members.forEach(row => {

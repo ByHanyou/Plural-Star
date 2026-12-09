@@ -16,6 +16,6 @@ if (reactExt != null) {
     reactExt.autolinkLibrariesFromCommand()
 }
 
-rootProject.name = 'PluralSpace'
+rootProject.name = 'PluralStar'
 include ':app'
 includeBuild('../node_modules/@react-native/gradle-plugin')

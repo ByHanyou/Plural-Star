@@ -1,4 +1,5 @@
 import i18n from '../i18n/i18n';
+import type {DateOrder, DateOrderSetting} from '../model/types';
 import {hhmm, parseClock} from './time';
 
 type IntlListFormat = {format(items: string[]): string};
@@ -116,7 +117,127 @@ export const fmtClockHHMM = (value: string): string => {
   return c ? fmtClock(c[0], c[1]) : value;
 };
 
+type DateField = 'd' | 'm' | 'y';
+
+const DATE_FIELDS: Record<DateOrder, readonly DateField[]> = {dmy: ['d', 'm', 'y'], mdy: ['m', 'd', 'y'], ymd: ['y', 'm', 'd']};
+
+const PART_FIELD: Record<string, DateField | undefined> = {day: 'd', month: 'm', year: 'y'};
+
+const FIELD_SUFFIX = /^[^\s\u0000-\u007F]+/;
+
+export const DATE_ORDER_OPTIONS: readonly DateOrderSetting[] = ['auto', 'dmy', 'mdy', 'ymd'];
+
+const isDateOrder = (v: unknown): v is DateOrder => v === 'dmy' || v === 'mdy' || v === 'ymd';
+
+let dateOrderSetting: DateOrderSetting = 'auto';
+
+let localeOrderCache: {tag: string; order: DateOrder} | null = null;
+
+const localeDateOrder = (): DateOrder => {
+  const tag = getLocale();
+  if (localeOrderCache && localeOrderCache.tag === tag) return localeOrderCache.order;
+  let order: DateOrder = 'mdy';
+  try {
+    const sample = new Date(2001, 10, 22);
+    const options: Intl.DateTimeFormatOptions = {year: 'numeric', month: 'numeric', day: 'numeric'};
+    const DateTimeFormat = intlApi('DateTimeFormat');
+    const df = DateTimeFormat ? new DateTimeFormat(tag, options) : null;
+    let seq = df && typeof df.formatToParts === 'function' ? df.formatToParts(sample).map(p => PART_FIELD[p.type] || '').join('') : '';
+    if (!isDateOrder(seq)) {
+      const text = df ? df.format(sample) : sample.toLocaleDateString(tag, options);
+      const found: [DateField, number][] = [['d', text.indexOf('22')], ['m', text.indexOf('11')], ['y', text.search(/\d{4}/)]];
+      seq = found.every(f => f[1] >= 0) ? found.sort((a, b) => a[1] - b[1]).map(f => f[0]).join('') : '';
+    }
+    if (isDateOrder(seq)) order = seq;
+  } catch {}
+  localeOrderCache = {tag, order};
+  return order;
+};
+
 const dateFormatCache = new Map<string, (d: Date) => string>();
+
+export const setDateOrder = (v?: DateOrderSetting | null): void => {
+  const next: DateOrderSetting = isDateOrder(v) ? v : 'auto';
+  if (next === dateOrderSetting) return;
+  dateOrderSetting = next;
+  dateFormatCache.clear();
+};
+
+export const dateFieldOrder = (): readonly DateField[] => DATE_FIELDS[dateOrderSetting === 'auto' ? localeDateOrder() : dateOrderSetting];
+
+const reorderDateParts = (parts: Intl.DateTimeFormatPart[], order: DateOrder): string | null => {
+  const at: number[] = [];
+  parts.forEach((p, i) => { if (PART_FIELD[p.type]) at.push(i); });
+  if (at.length < 2) return null;
+  const first = at[0];
+  const last = at[at.length - 1];
+  const values: Partial<Record<DateField, string>> = {};
+  const native: DateField[] = [];
+  let sep = '';
+  let tail = '';
+  let rest = last + 1;
+  for (let i = first; i <= last; i++) {
+    const p = parts[i];
+    const field = PART_FIELD[p.type];
+    if (!field) {
+      if (p.type !== 'literal') return null;
+      if (native.length === 1 && !sep) sep = p.value;
+      continue;
+    }
+    if (values[field] !== undefined) return null;
+    const next = parts[i + 1];
+    const suffix = next && next.type === 'literal' ? FIELD_SUFFIX.exec(next.value)?.[0] ?? '' : '';
+    values[field] = p.value + suffix;
+    native.push(field);
+    if (i === last && next && next.type === 'literal') {
+      tail = next.value.slice(suffix.length);
+      rest = i + 2;
+    }
+  }
+  const wanted = DATE_FIELDS[order].filter(f => values[f] !== undefined);
+  if (wanted.join('') === native.join('')) return null;
+  const text = (f: DateField): string => values[f] ?? '';
+  let core = wanted.map(text).join(' ');
+  if (/^\d+$/.test(text('m'))) core = wanted.map(text).join(sep || ' ');
+  else if (order === 'mdy' && values.d !== undefined && values.y !== undefined) core = `${wanted.slice(0, -1).map(text).join(' ')}, ${text('y')}`;
+  const join = (list: Intl.DateTimeFormatPart[]): string => list.map(p => p.value).join('');
+  return join(parts.slice(0, first)) + core + tail + join(parts.slice(rest));
+};
+
+const orderedFormat = (df: Intl.DateTimeFormat, d: Date, order: DateOrder): string => {
+  try {
+    const parts = df.formatToParts(d);
+    return reorderDateParts(parts, order) ?? parts.map(p => p.value).join('');
+  } catch {
+    return df.format(d);
+  }
+};
+
+const composedFormat = (DateTimeFormat: typeof Intl.DateTimeFormat, tag: string, options: Intl.DateTimeFormatOptions, order: DateOrder): ((d: Date) => string) => {
+  const piece = (o: Intl.DateTimeFormatOptions): ((d: Date) => string) => {
+    const f = new DateTimeFormat(tag, o);
+    return d => f.format(d);
+  };
+  const day = options.day !== undefined ? piece({day: options.day}) : null;
+  const month = options.month !== undefined ? piece({month: options.month}) : null;
+  const year = options.year !== undefined ? piece({year: options.year}) : null;
+  const weekday = options.weekday !== undefined ? piece({weekday: options.weekday}) : null;
+  const time = options.hour !== undefined ? piece({hour: options.hour, minute: options.minute, second: options.second, hour12: options.hour12}) : null;
+  const numeric = options.month === 'numeric' || options.month === '2-digit';
+  const sep = numeric ? /\d+(\D+)\d/.exec(piece({year: 'numeric', month: options.month, day: 'numeric'})(new Date(2001, 10, 22)))?.[1] ?? '/' : ' ';
+  return d => {
+    const values: Partial<Record<DateField, string>> = {};
+    const clean = (v: string): string => (numeric ? v.replace(/\D+/g, '') || v : v);
+    if (day) values.d = clean(day(d).replace(/\.$/, ''));
+    if (month) values.m = clean(month(d));
+    if (year) values.y = clean(year(d));
+    const wanted = DATE_FIELDS[order].filter(f => values[f] !== undefined);
+    const text = (f: DateField): string => values[f] ?? '';
+    let core = wanted.map(text).join(sep);
+    if (!numeric && order === 'mdy' && values.d !== undefined && values.y !== undefined) core = `${wanted.slice(0, -1).map(text).join(' ')}, ${text('y')}`;
+    return [weekday ? weekday(d) : '', core, time ? time(d) : ''].filter(Boolean).join(', ');
+  };
+};
 
 export const dateFormatter = (kind: string, options: Intl.DateTimeFormatOptions): ((d: Date) => string) => {
   const tag = getLocale();
@@ -128,12 +249,19 @@ export const dateFormatter = (kind: string, options: Intl.DateTimeFormatOptions)
     const DateTimeFormat = intlApi('DateTimeFormat');
     if (DateTimeFormat) {
       const df = new DateTimeFormat(tag, options);
-      fmt = d => df.format(d);
+      const order = dateOrderSetting;
+      const dated = [options.day, options.month, options.year].filter(v => v !== undefined).length >= 2;
+      if (order === 'auto' || !dated) fmt = d => df.format(d);
+      else if (typeof df.formatToParts === 'function') fmt = d => orderedFormat(df, d, order);
+      else fmt = order === localeDateOrder() ? d => df.format(d) : composedFormat(DateTimeFormat, tag, options, order);
     }
   } catch {}
   dateFormatCache.set(key, fmt);
   return fmt;
 };
+
+export const formatDate = (d: Date, options: Intl.DateTimeFormatOptions): string =>
+  dateFormatter(`options:${JSON.stringify(options)}`, options)(d);
 
 const numberFormatCache = new Map<string, (n: number) => string>();
 

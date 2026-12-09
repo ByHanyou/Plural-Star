@@ -3,7 +3,7 @@ import {AppState} from 'react-native';
 import {config} from '../../config';
 import i18n, {changeLanguage, i18nCode, isSupportedLanguage} from '../../i18n/i18n';
 import {store, KEYS, storageLooksWiped, restoreAllBackups, storageReadFailures, anyPsKeysExist} from '../../storage';
-import {SystemInfo, Member, MemberGroup, FrontState, HistoryEntry, JournalEntry, JournalTemplate, ShareSettings, AppSettings, ChatChannel, ChatCategory, MedicalData, DEFAULT_MEDICAL, PlannerData, DEFAULT_PLANNER, DEFAULT_CHANNELS, findOpenFrontInHistory, migrateFrontState, uid, makeDefaultCustomFronts, DEFAULT_SETTINGS, DEFAULT_SHARE, EMPTY_SYSTEM} from '../../utils';
+import {SystemInfo, Member, MemberGroup, FrontState, HistoryEntry, JournalEntry, JournalTemplate, ShareSettings, AppSettings, ChatChannel, ChatCategory, MedicalData, DEFAULT_MEDICAL, PlannerData, DEFAULT_PLANNER, DEFAULT_CHANNELS, findOpenFrontInHistory, migrateFrontState, migrateMemberProxy, setDateOrder, uid, makeDefaultCustomFronts, DEFAULT_SETTINGS, DEFAULT_SHARE, EMPTY_SYSTEM} from '../../utils';
 import type {CustomPalette} from '../../theme';
 import {DARK_PALETTE, LIGHT_PALETTE} from '../../theme';
 import {migrateInlineAvatars, migrateStaleMediaPaths, downsizeExistingAvatars, restoreMissingMediaFiles} from '../../utils/mediaMigrations';
@@ -17,6 +17,9 @@ import {useAppStore} from '../../store/appStore';
 import {pruneFrontOfRemovedMembers} from '../../store/actions';
 import {log, logError} from '../../utils/log';
 import {mergeHistoryEntries} from '../../import/convert';
+import {stampSettings} from '../../sync/settingsMerge';
+import {resetMods} from '../../mods/modRuntime';
+import {migrateLegacySecrets} from './migrateSecrets';
 
 type LoadedSlice = {raw: string | null; value: unknown};
 
@@ -129,7 +132,7 @@ async function seedCustomFronts(members: Member[], settings: AppSettings, storag
   const existingCustomNames = new Set(members.filter(m => m.isCustomFront).map(m => (m.name || '').toLowerCase()));
   const seeds = makeDefaultCustomFronts().filter(cf => !existingCustomNames.has(cf.name.toLowerCase()));
   const seeded = [...members, ...seeds];
-  const next: AppSettings = {...settings, customFrontsSeeded: true};
+  const next: AppSettings = stampSettings(settings, {...settings, customFrontsSeeded: true});
   if (seeds.length > 0) await store.set(KEYS.members, seeded);
   await store.set(KEYS.settings, next);
   return {members: seeded, settings: next};
@@ -207,7 +210,9 @@ export function createStartup(onFirstRun: () => void): Startup {
         if (key in rawNow) nextLoaded[key] = {raw: rawNow[key], value};
         return value;
       };
-      const parsedMembers = mem || [];
+      const storedMembers = mem || [];
+      const parsedMembers = migrateMemberProxy(storedMembers);
+      if (parsedMembers !== storedMembers && !storageSuspect) await store.set(KEYS.members, parsedMembers);
       const media = await migrateMemberMedia(parsedMembers, sys, storageSuspect);
       let loadedSystem = media.system;
       let loadedMembers = media.members;
@@ -215,6 +220,7 @@ export function createStartup(onFirstRun: () => void): Startup {
       const seeded = await seedCustomFronts(loadedMembers, parsedSettings, storageSuspect);
       loadedMembers = seeded.members;
       const loadedSettings = seeded.settings;
+      setDateOrder(loadedSettings.dateOrder);
       if (!loadedSystem) {
         const realMemberCount = loadedMembers.filter(m => !m.isCustomFront).length;
         const hasUserData = realMemberCount > 0 || (hist && hist.length > 0) || (jour && jour.length > 0) || (grps && grps.length > 0);
@@ -350,13 +356,14 @@ export function createStartup(onFirstRun: () => void): Startup {
         }
       } else {
         state.retries = 0;
+        migrateLegacySecrets().catch(e => logError('startup', e));
       }
     }
   };
 
   const reset = async (): Promise<void> => {
     await CloudServices.unlink().catch(e => logError('startup', e));
-    await clearFrontNotification(); await store.clearAll(); await clearAllMedia();
+    await clearFrontNotification(); await store.clearAll(); resetMods(); await clearAllMedia();
     await NetworkManager.wipe().catch(e => logError('startup', e));
     useAppStore.getState().resetData();
     await cancelMedicalReminders();

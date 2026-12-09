@@ -1,8 +1,11 @@
 import {Platform, PermissionsAndroid, AppState, type Permission} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {log} from './log';
 import notifee from 'react-native-notify-kit';
 import i18n from '../i18n/i18n';
 import {useAppStore} from '../store/appStore';
+
+const NOTIF_ASKED_KEY = 'ps.notifAsked';
 
 const askAndroid = async (permission: Permission, titleKey: string, messageKey: string, label: string): Promise<void> => {
   try {
@@ -26,13 +29,28 @@ export const requestFilesPermission = async () => {
   await askAndroid(PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE, 'notification.filePermTitle', 'notification.filePermMsg', 'File permission');
 };
 
-export const requestPermissions = async () => {
+let pendingRequests = 0;
+const idleWaiters: (() => void)[] = [];
+
+const askAll = async (): Promise<void> => {
   try {
-    await notifee.requestPermission();
+    if (!(await AsyncStorage.getItem(NOTIF_ASKED_KEY))) {
+      await notifee.requestPermission();
+      await AsyncStorage.setItem(NOTIF_ASKED_KEY, '1');
+    }
   } catch (e) { log.error('permissions', 'notification permission error:', e); }
   if (Platform.OS !== 'android' || AppState.currentState !== 'active') return;
-  if (Platform.Version >= 33) {
-    await askAndroid(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS, 'notification.notifPermTitle', 'notification.notifPermMsg', 'POST_NOTIFICATIONS');
-  }
   if (useAppStore.getState().appSettings.gpsEnabled) await requestGPSPermission();
 };
+
+export const requestPermissions = async (): Promise<void> => {
+  pendingRequests++;
+  try {
+    await askAll();
+  } finally {
+    pendingRequests--;
+    if (!pendingRequests) idleWaiters.splice(0).forEach(resolve => resolve());
+  }
+};
+
+export const permissionsIdle = (): Promise<void> => (pendingRequests ? new Promise(resolve => { idleWaiters.push(resolve); }) : Promise.resolve());

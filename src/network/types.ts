@@ -31,7 +31,9 @@ export interface Friend {
   sortOrder?: number;
 }
 
-export const PROTO_VERSION = 2;
+export const PROTO_VERSION = 3;
+export const ADOPT_PROTO_VERSION = 2;
+export const MID_PROTO_VERSION = 3;
 
 export type FriendNotifyLevel = 'full' | 'alerts' | 'off';
 
@@ -120,6 +122,7 @@ export type NetMessage =
   | { t: 'connect'; name: string; kind: 'friend' | 'device'; ack?: boolean; role?: 'source' | 'target'; v?: number }
   | { t: 'disconnect' }
   | { t: 'ping'; n?: string }
+  | { t: 'presence'; at: number }
   | { t: 'front'; status: FrontShare | null; at?: number }
   | { t: 'front_req' }
   | { t: 'device_adopt'; identity: StoredIdentity; friends: Friend[] }
@@ -254,6 +257,7 @@ export const SYNC_EXCLUDE_KEYS = [
 
 export const PENDING_FRONTS_KEY = 'ps.pendingFronts';
 export const GW_REGISTERED_KEY = 'ps.gwRegistered';
+export const REPLAY_SEEN_KEY = 'ps.networkReplaySeen';
 
 export const FRONT_CLEARED_KEY = 'ps.frontClearedAt';
 

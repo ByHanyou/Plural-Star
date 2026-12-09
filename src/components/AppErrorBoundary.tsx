@@ -3,6 +3,7 @@ import {View, TouchableOpacity} from 'react-native';
 import {Text} from './AppText';
 import i18n from '../i18n/i18n';
 import {log} from '../utils/log';
+import {turnOffModsAfterCrash} from '../mods/modRuntime';
 
 export class AppErrorBoundary extends React.Component<{children: React.ReactNode}, {error: Error | null}> {
   state: {error: Error | null} = {error: null};
@@ -11,6 +12,7 @@ export class AppErrorBoundary extends React.Component<{children: React.ReactNode
   }
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     log.error('errorBoundary', 'caught:', error, info?.componentStack);
+    turnOffModsAfterCrash();
   }
   reset = () => this.setState({error: null});
   render() {

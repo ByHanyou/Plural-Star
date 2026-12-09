@@ -8,6 +8,7 @@ Plural Star is a private, offline-first React Native app for front tracking, jou
 - [Architecture](Architecture.md)
 - [Development](Development.md)
 - [Data and Privacy](Data-and-Privacy.md)
+- [SparkleScript](SparkleScript.md)
 
 ## Repo Map
 
@@ -36,5 +37,5 @@ Plural Star is a private, offline-first React Native app for front tracking, jou
 ## Notes
 
 - The product name is Plural Star.
-- Some native artifact names still use `PluralSpace`.
+- The Android application id and launcher alias still use `com.pluralspace.app`, the Google Play identity.
 - Privacy policy site files live in `docs/`.

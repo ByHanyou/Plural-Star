@@ -1,13 +1,14 @@
 import type {TFunction} from 'i18next';
 import type {HistoryEntry, SystemInfo} from '../utils';
 import type {ImportMode} from './convert';
+import type {ZipReader} from './zipReader';
 import type {
   PkSystem, PkMember, PkSwitch, PkGroup,
-  SpUserDoc, SpMemberDoc, SpSwitchDoc, SpGroupDoc, SpFieldDoc,
+  SpUserDoc, SpMemberDoc, SpSwitchDoc, SpGroupDoc, SpFieldDoc, SpExportFile,
   TbTupper, TbGroup,
-  PsSystem, PsMember, PsFront, PsFieldDef, PsGroup, PsJournalEntry, PsChannel, PsPoll, PsRelationship, PsRelationshipType,
+  PsSystem, PsMember, PsFront, PsFieldDef, PsGroup, PsJournalEntry, PsChannel, PsPoll, PsRelationship, PsRelationshipType, PsNoteboardPost, PsMood,
   PlExport, PxExport,
-  AmSystem, AmMember, AmFront, AmField, AmTag, AmPost, AmBoardMessage,
+  AmSystem, AmMember, AmFront, AmField, AmTag, AmPost, AmBoardMessage, AmNote,
 } from './formats';
 
 export interface PluralKitPreview {
@@ -25,6 +26,7 @@ export interface SimplyPluralPreview {
   switches: SpSwitchDoc[];
   groups: SpGroupDoc[];
   customFields: SpFieldDoc[];
+  data?: SpExportFile;
 }
 
 export interface TupperboxPreview {
@@ -45,12 +47,15 @@ export interface PluralSpacePreview {
   polls: PsPoll[];
   relationshipTypes: PsRelationshipType[];
   relationships: PsRelationship[];
+  noteboards: PsNoteboardPost[];
+  moods: PsMood[];
+  extraSystems: {name: string; member_ids: unknown[]}[];
 }
 
 export interface PluralLogPreview {
   source: 'plurallog';
   db: PlExport;
-  files: Record<string, Uint8Array>;
+  zip: ZipReader;
 }
 
 export interface ParallaxPreview {
@@ -68,6 +73,7 @@ export interface AmpersandPreview {
   tags: AmTag[];
   journalPosts: AmPost[];
   boardMessages: AmBoardMessage[];
+  notes: AmNote[];
 }
 
 export type ExtPreview =

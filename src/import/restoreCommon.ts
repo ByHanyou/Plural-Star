@@ -1,11 +1,16 @@
 import type {TFunction} from 'i18next';
 import {importNameKey} from './importNames';
-import {Member, MemberGroup, HistoryEntry, CustomFieldDef, CustomFieldType, uid, findOpenFrontInHistory} from '../utils';
-import {store, KEYS} from '../storage';
+import {Member, MemberGroup, HistoryEntry, CustomFieldDef, CustomFieldType, ChatCategory, ChatChannel, ChatMessage, JournalEntry, MemberPoll, NoteboardEntry, uid, findOpenFrontInHistory} from '../utils';
+import {store, KEYS, chatMsgKey} from '../storage';
+import {spChat, spJournalEntries, spNoteboardEntries, spPolls} from './spExtras';
+import type {SpExportFile} from './formats';
 import {saveAvatar, saveBannerFromBase64} from '../utils/mediaUtils';
 import {parallelMap} from '../utils/concurrency';
+import {encodeBase64} from '../network/bytes';
+import {logError} from '../utils/log';
 import {ImportControl} from './progress';
-import {normHex, mergeHistoryEntries, getStoredList, getStoredMembers, mergeMediaIntoMembers, ImportMode} from './convert';
+import type {ZipReader} from './zipReader';
+import {normHex, mergeHistoryEntries, getStoredList, getStoredMembers, mergeMediaIntoMembers, chatSig, journalSig, ImportMode} from './convert';
 import {downloadFirstAvatar} from './spApi';
 
 export type RestoreCtx = {
@@ -64,6 +69,28 @@ export const importAvatars = (media: ReadonlyMap<string, string>, ctx: RestoreCt
 export const importBanners = (media: ReadonlyMap<string, string>, ctx: RestoreCtx): Promise<Map<string, string>> =>
   importBase64MemberMedia(media, saveBannerFromBase64, ctx.t('share.progressBanners'), 'share.progressBannersN', ctx);
 
+export const importZipMedia = async (
+  entries: ReadonlyMap<string, string>,
+  zip: ZipReader,
+  field: 'avatar' | 'banner',
+  ctx: Pick<RestoreCtx, 'setRestoreProgress' | 't'>,
+): Promise<Map<string, string>> => {
+  const {setRestoreProgress, t} = ctx;
+  const saved = new Map<string, string>();
+  const list = [...entries];
+  if (list.length === 0) return saved;
+  const save = field === 'avatar' ? saveAvatar : saveBannerFromBase64;
+  const countKey = field === 'avatar' ? 'share.progressAvatarsN' : 'share.progressBannersN';
+  setRestoreProgress(t(field === 'avatar' ? 'share.progressAvatars' : 'share.progressBanners'));
+  await parallelMap(list, async ([memberId, entry]) => {
+    try {
+      const bytes = await zip.read(entry);
+      if (bytes && bytes.length > 0) saved.set(memberId, await save(memberId, encodeBase64(bytes)));
+    } catch (e) { logError('import', e); }
+  }, 3, (done, total) => setRestoreProgress(t(countKey, {done, total})));
+  return saved;
+};
+
 export const applyImportedHistory = async (newHistory: HistoryEntry[], ctx: Pick<RestoreCtx, 'history'>) => {
   const {history} = ctx;
   if (newHistory.length === 0) return;
@@ -92,7 +119,7 @@ export const samePost = (a: {timestamp: number; authorId: string; content: strin
 export const mergedWithStored = async <T extends {id?: unknown}>(upd: boolean, key: string, incoming: T[], sameKey?: (a: T, b: T) => boolean): Promise<T[]> =>
   upd ? mergeById(await store.get<T[]>(key, []), incoming, sameKey) : incoming;
 
-interface SourceTag { id: string; name: string; color?: unknown; parentId?: string | null }
+interface SourceTag { id: string; name: string; color?: unknown; parentId?: string | null; description?: string }
 
 export const mergeSourceGroups = (existing: MemberGroup[], tags: SourceTag[], prefix: string): {groups: MemberGroup[]; idMap: Map<string, string>} => {
   const groups = [...existing];
@@ -102,6 +129,7 @@ export const mergeSourceGroups = (existing: MemberGroup[], tags: SourceTag[], pr
     let g = groups.find(x => x.sourceId === srcId) || groups.find(x => !x.sourceId && importNameKey(x.name) === importNameKey(tg.name));
     if (!g) { g = {id: uid(), name: tg.name, color: tg.color ? normHex(tg.color) : undefined, sourceId: srcId}; groups.push(g); }
     else { g.name = tg.name; g.sourceId = srcId; }
+    if (tg.description) g.description = tg.description;
     idMap.set(tg.id, g.id);
   });
   tags.forEach(tg => {
@@ -131,6 +159,54 @@ export const mergeFieldDefs = async (fields: SourceField[]): Promise<Map<string,
   });
   if (newDefs.length > 0) await store.set(KEYS.customFieldDefs, [...existingDefs, ...newDefs]);
   return idMap;
+};
+
+export const applySpExtras = async (
+  data: SpExportFile,
+  idMap: ReadonlyMap<string, string>,
+  sel: {journal?: boolean; mailbox?: boolean; chat?: boolean; polls?: boolean},
+): Promise<void> => {
+  if (sel.journal) {
+    const entries = spJournalEntries(data, idMap);
+    if (entries.length > 0) {
+      const existing = await getStoredList<JournalEntry>(KEYS.journal);
+      const seen = new Set(existing.map(journalSig));
+      const add = entries.filter(e => !seen.has(journalSig(e)));
+      if (add.length > 0) await store.set(KEYS.journal, [...add, ...existing].sort((a, b) => b.timestamp - a.timestamp));
+    }
+  }
+  if (sel.mailbox) {
+    const entries = spNoteboardEntries(data, idMap);
+    if (entries.length > 0) {
+      const existing = await getStoredList<NoteboardEntry>(KEYS.noteboards);
+      const seen = new Set(existing.map(chatSig));
+      const add = entries.filter(e => !seen.has(chatSig(e)));
+      if (add.length > 0) await store.set(KEYS.noteboards, [...existing, ...add]);
+    }
+  }
+  if (sel.chat && (Array.isArray(data.channels) && data.channels.length > 0)) {
+    const chat = spChat(data, idMap, await getStoredList<ChatChannel>(KEYS.chatChannels), await getStoredList<ChatCategory>(KEYS.chatCategories));
+    if (chat.messages.size > 0) {
+      for (const [channelId, msgs] of chat.messages) {
+        const cur = await getStoredList<ChatMessage>(chatMsgKey(channelId));
+        const seen = new Set(cur.map(chatSig));
+        const fresh = msgs.filter(m => !seen.has(chatSig(m)));
+        if (fresh.length > 0) await store.set(chatMsgKey(channelId), [...cur, ...fresh].sort((a, b) => a.timestamp - b.timestamp));
+      }
+    }
+    await store.set(KEYS.chatCategories, chat.categories);
+    await store.set(KEYS.chatChannels, chat.channels);
+  }
+  if (sel.polls) {
+    const polls = spPolls(data, idMap);
+    if (polls.length > 0) {
+      const existing = await getStoredList<MemberPoll>(KEYS.polls);
+      const sig = (p: MemberPoll) => `${p.createdAt}|${p.question}`;
+      const seen = new Set(existing.map(sig));
+      const add = polls.filter(p => !seen.has(sig(p)));
+      if (add.length > 0) await store.set(KEYS.polls, [...existing, ...add]);
+    }
+  }
 };
 
 export const downloadAvatarsTo = async (urls: ReadonlyMap<string, string | string[]>, ctx: Pick<RestoreCtx, 'setRestoreProgress' | 't'>) => {

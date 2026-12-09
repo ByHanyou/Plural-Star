@@ -1,6 +1,6 @@
 import {Linking} from 'react-native';
 import i18n from '../i18n/i18n';
-import {SystemInfo, Member, HistoryEntry, JournalEntry, fmtTime, fmtDur, getLocale, truncateRunes, fileSlug, fmtNum, isRosterMember, memberNames} from '../utils';
+import {SystemInfo, Member, HistoryEntry, JournalEntry, fmtTime, fmtDur, formatDate, truncateRunes, fileSlug, fmtNum, isRosterMember, memberNames} from '../utils';
 import {ALL_EXPORT_CATEGORIES, ExportCategories} from './categories';
 import {buildExportBase} from './payload';
 import {datedName, saveStreamedToDownloads, saveToDownloads} from './files';
@@ -37,7 +37,7 @@ const buildEmailBody = (
   const historyHeader = history.length > 20
     ? i18n.t('share.exportMailHistoryHeaderRecent', {count: fmtNum(history.length, 0), shown: fmtNum(20, 0)})
     : i18n.t('share.exportMailHistoryHeader', {count: fmtNum(history.length, 0)});
-  return `${i18n.t('share.exportMailTitle')} - ${system.name}\n${i18n.t('share.exportMailExportedLine', {date: new Date().toLocaleString(getLocale())})}\n${system.description ? `\n${system.description}\n` : ''}\n\n━━ ${i18n.t('share.exportMailMembersHeader', {count: fmtNum(realMembers.length, 0)})} ━━\n${mList || i18n.t('share.exportMailNone')}\n\n━━ ${journalHeader} ━━\n${jList || i18n.t('share.exportMailNoEntries')}\n\n━━ ${historyHeader} ━━\n${hList || i18n.t('share.exportMailNoHistory')}\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n${i18n.t('share.exportMailFooter')}`;
+  return `${i18n.t('share.exportMailTitle')} - ${system.name}\n${i18n.t('share.exportMailExportedLine', {date: formatDate(new Date(), {year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric'})})}\n${system.description ? `\n${system.description}\n` : ''}\n\n━━ ${i18n.t('share.exportMailMembersHeader', {count: fmtNum(realMembers.length, 0)})} ━━\n${mList || i18n.t('share.exportMailNone')}\n\n━━ ${journalHeader} ━━\n${jList || i18n.t('share.exportMailNoEntries')}\n\n━━ ${historyHeader} ━━\n${hList || i18n.t('share.exportMailNoHistory')}\n\n━━━━━━━━━━━━━━━━━━━━━━━━\n${i18n.t('share.exportMailFooter')}`;
 };
 
 export const exportJSON = async (
@@ -79,7 +79,7 @@ export const exportEmail = (
   recipient: string,
 ): Promise<void> => {
   const subject = encodeURIComponent(
-    `${system.name} - ${i18n.t('share.exportDocTitle')} ·${new Date().toLocaleDateString(getLocale(), {month: 'long', day: 'numeric', year: 'numeric'})}`,
+    `${system.name} - ${i18n.t('share.exportDocTitle')} ·${formatDate(new Date(), {month: 'long', day: 'numeric', year: 'numeric'})}`,
   );
   const body = encodeURIComponent(buildEmailBody(system, members, history, journal));
   return Linking.openURL(`mailto:${recipient}?subject=${subject}&body=${body}`);

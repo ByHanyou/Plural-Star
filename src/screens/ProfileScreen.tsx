@@ -6,6 +6,7 @@ import {Fonts, fontScale, initialOn, profileTheme} from '../theme';
 import {ThemeProvider, useTheme} from '../themeContext';
 import {AccentText} from '../components/AccentText';
 import {RichText} from '../components/MarkdownRenderer';
+import {ProxyText} from '../components/ProxyText';
 import {Member, getInitials, allFrontMemberIds, singletStatuses, isValidHex, colorName} from '../utils';
 import {useAppStore} from '../store/appStore';
 import {useUiStore} from '../store/uiStore';
@@ -81,7 +82,7 @@ export const ProfileScreen = ({member}: Props) => {
                 <View style={{flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8}}>
                   <Text style={profileHeading(fs, P.dim)}>{t('profile.favoriteColor')}</Text>
                   <View accessible accessibilityLabel={colorName(member.color || T.accent, t)} style={{width: 16, height: 16, borderRadius: 8, backgroundColor: member.color || T.accent, borderWidth: 1, borderColor: bgOn ? P.border : 'rgba(255,255,255,0.2)'}} />
-                  {member.emoji ? <Text style={{fontSize: fs(16)}} accessibilityLabel={t('a11y.labelValue', {label: t('modal.emoji'), value: member.emoji})}>{member.emoji}</Text> : null}
+                  {member.proxy ? <ProxyText value={member.proxy} size={fs(16)} color={P.text} label={t('a11y.labelValue', {label: t('modal.proxy'), value: member.proxy})} /> : null}
                 </View>
               ) : null}
             </View>

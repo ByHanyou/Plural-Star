@@ -704,12 +704,6 @@ export class CloudService {
     return this.p.localHash(canonicalRecord(key, raw));
   }
 
-  private includeKey(key: string): boolean {
-    if (!isMediaKey(key)) return true;
-    if (tierOf(kindOf(key)) === 'base') return true;
-    return !!this.link?.mediaTier;
-  }
-
   private async syncOnce(gen: number): Promise<void> {
     if (!this.link) return;
     await this.ensureDeviceKey();
@@ -723,7 +717,6 @@ export class CloudService {
     const missing = new Set<string>();
     let sinceYield = 0;
     for (const k in local) {
-      if (!this.includeKey(k)) continue;
       if (local[k] === CLOUD_MEDIA_MISSING) {
         missing.add(k);
         continue;
@@ -764,7 +757,6 @@ export class CloudService {
         removedAtStart,
         forceUpload,
         reupload: !this.p.skipMediaReupload,
-        includeKey: k => this.includeKey(k),
       });
 
       this.pendingKeys = toUpload.length;
@@ -924,7 +916,7 @@ export class CloudService {
   }
 
   private async pullAll(api: CloudApi, vc: VaultCreds, manifest: VaultManifest, importing: boolean): Promise<Record<string, string>> {
-    return this.pullEntries(api, vc, manifest.entries.filter(e => this.includeKey(e.path)), importing);
+    return this.pullEntries(api, vc, manifest.entries, importing);
   }
 
   private async pullEntries(api: CloudApi, vc: VaultCreds, entries: ManifestEntry[], importing: boolean, gen?: number): Promise<Record<string, string>> {

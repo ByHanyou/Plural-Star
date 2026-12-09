@@ -15,7 +15,7 @@ type LiveActivityModule = {
 };
 
 const nativeModule: LiveActivityModule | null =
-  Platform.OS === 'ios' ? (NativeModules.PluralSpaceLiveActivity as LiveActivityModule | undefined) || null : null;
+  Platform.OS === 'ios' ? (NativeModules.PluralStarLiveActivity as LiveActivityModule | undefined) || null : null;
 
 const resolveNames = (ids: string[], members: Member[]): string =>
   ids.map(id => members.find(m => m.id === id)?.name || '?').join(', ');

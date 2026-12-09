@@ -7,8 +7,9 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const ANDROID_DIR = path.join(ROOT, 'android');
-const NAMESPACE = 'com.pluralspace.app';
-const PACKAGE = `${NAMESPACE}.debug`;
+const APPLICATION_ID = 'com.pluralspace.app';
+const NAMESPACE = 'com.pluralstar.app';
+const PACKAGE = `${APPLICATION_ID}.debug`;
 const ACTIVITY = `${PACKAGE}/${NAMESPACE}.MainActivity`;
 const START_METRO = process.env.START_METRO !== 'false';
 const IS_WIN = process.platform === 'win32';

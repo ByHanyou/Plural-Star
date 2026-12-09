@@ -1,57 +1,86 @@
-import {Member, CustomFieldValue, withFieldValue, uid} from '../utils';
+import {Member, MemberGroup, CustomFieldValue, SystemInfo, EMPTY_SYSTEM, withFieldValue, blankMember} from '../utils';
 import {store, KEYS} from '../storage';
-import {convertSPSwitches, normHex, getStoredMembers, spFieldType, spFieldText, normId} from './convert';
-import {spAvatarCandidates} from './spApi';
+import {importNameKey} from './importNames';
+import {convertSPSwitches, normHex, getStoredList, getStoredMembers, spFieldType, spFieldText, normId, mergeForeignMember, finalizeMemberReplace, localIds} from './convert';
+import {spAvatarCandidates, downloadFirstAvatar} from './spApi';
+import {claimCustomFront, spSwitchesWithNotes} from './spExtras';
 import {asArray} from './formats';
-import type {SpExportFile, SpMemberDoc, SpFieldDoc, SpSwitchDoc} from './formats';
-import {RestoreCtx, applyImportedHistory, mergeFieldDefs, downloadAvatarsTo} from './restoreCommon';
+import type {SpExportFile, SpMemberDoc, SpFieldDoc, SpGroupDoc, SpCustomFrontDoc, SpUserDoc} from './formats';
+import {RestoreCtx, applyImportedHistory, applySpExtras, mergeFieldDefs, mergeSourceGroups, withGroupIds, downloadAvatarsTo} from './restoreCommon';
 
 export const importSimplyPlural = async (rawData: SpExportFile, ctx: RestoreCtx) => {
   const {restoreSel, importMode, t} = ctx;
   const spMembers = asArray<SpMemberDoc>(rawData.members);
   const spFields = asArray<SpFieldDoc>(rawData.customFields);
-  const spHistory = asArray<SpSwitchDoc>(rawData.frontHistory);
-  const spFileUid = rawData.uid;
-  const existingMembers = await getStoredMembers();
-  const byNameLower = new Map<string, Member>();
-  existingMembers.forEach(lm => { const n = (lm.name || '').trim().toLowerCase(); if (n) byNameLower.set(n, lm); });
-  const newMembers: Member[] = spMembers.map(sp => {
-    const spName = String(sp.name || '').trim();
-    const existing = byNameLower.get(spName.toLowerCase());
-    return {
-      id: existing ? existing.id : uid(),
-      name: spName || t('common.unknown'),
-      pronouns: String(sp.pronouns || ''),
-      role: '',
-      color: normHex(sp.color),
-      description: String(sp.desc || ''),
-      archived: !!sp.archived,
-      customFields: existing?.customFields || [],
-      groupIds: existing?.groupIds || [],
-      tags: existing?.tags || [],
-      avatar: existing?.avatar,
-      banner: existing?.banner,
-      isCustomFront: existing?.isCustomFront,
-      isFacet: existing?.isFacet,
-      sortOrder: existing?.sortOrder,
+  const spGroups = asArray<SpGroupDoc>(rawData.groups);
+  const spFronts = asArray<SpCustomFrontDoc>(rawData.frontStatuses);
+  const spUser: SpUserDoc = asArray<SpUserDoc>(rawData.users)[0] || {};
+  const fallbackUid = String(spMembers.find(x => x.uid)?.uid || rawData.uid || '');
+
+  if (restoreSel.system) {
+    const sys = await store.get<SystemInfo>(KEYS.system) || EMPTY_SYSTEM;
+    let next: SystemInfo = {
+      ...sys,
+      name: String(spUser.username || spUser.name || '').trim() || sys.name,
+      description: String(spUser.desc || spUser.description || '') || sys.description || '',
     };
-  });
-  const spMatched = new Set(newMembers.map(m => m.id));
-  const spKeptLocals = existingMembers
-    .filter(lm => !spMatched.has(lm.id))
-    .map(lm => (importMode === 'update' || lm.isCustomFront || lm.isFacet || lm.deleted) ? lm : {...lm, archived: true, deleted: true});
-  if (restoreSel.members) await store.set(KEYS.members, [...newMembers, ...spKeptLocals]);
-  const idMap = new Map<string, string>();
-  spMembers.forEach((sp, i) => { const sid = normId(sp._id); if (sid) idMap.set(sid, newMembers[i].id); });
-  if (restoreSel.members && restoreSel.avatars) {
-    const spAvatarUrls = new Map<string, string[]>();
-    const spFallbackUid = String(spMembers.find(x => x.uid)?.uid || spFileUid || '');
-    spMembers.forEach((sp, i) => {
-      const cands = spAvatarCandidates(sp, spFallbackUid);
-      if (cands.length) spAvatarUrls.set(newMembers[i].id, cands);
-    });
-    await downloadAvatarsTo(spAvatarUrls, ctx);
+    if (restoreSel.avatars) {
+      const urls = spAvatarCandidates(spUser, fallbackUid);
+      const avatar = urls.length > 0 ? await downloadFirstAvatar('system-avatar', urls) : undefined;
+      if (avatar) next = {...next, avatar};
+    }
+    await store.set(KEYS.system, next);
   }
+
+  const idMap = new Map<string, string>();
+  if (restoreSel.members) {
+    const merged: Member[] = [...(await getStoredMembers())];
+    spMembers.forEach(sp => {
+      const extId = normId(sp._id);
+      const incoming: Partial<Member> = {
+        name: String(sp.name || '').trim() || t('common.unknown'),
+        pronouns: String(sp.pronouns || ''),
+        color: normHex(sp.color),
+        description: String(sp.desc || ''),
+        archived: !!sp.archived,
+        ...(typeof sp.private === 'boolean' ? {private: sp.private} : {}),
+      };
+      if (extId) mergeForeignMember(merged, idMap, extId, incoming);
+      else merged.push(blankMember({customFields: [], createdAt: undefined, ...incoming}));
+    });
+    spFronts.forEach(cf => {
+      const extId = normId(cf?._id);
+      const name = String(cf?.name || '').trim();
+      if (!extId || !name) return;
+      claimCustomFront(merged, extId, name);
+      mergeForeignMember(merged, idMap, extId, {
+        name,
+        description: String(cf.desc || ''),
+        color: normHex(cf.color),
+        isCustomFront: true,
+        ...(typeof cf.private === 'boolean' ? {private: cf.private} : {}),
+      });
+    });
+    await store.set(KEYS.members, finalizeMemberReplace(merged, idMap, importMode));
+  } else {
+    const existing = await getStoredMembers();
+    [...spMembers, ...spFronts].forEach(sp => {
+      const extId = normId(sp._id);
+      const local = existing.find(m => m.sourceId === extId) || existing.find(m => importNameKey(m.name) === importNameKey(sp.name));
+      if (extId && local) idMap.set(extId, local.id);
+    });
+  }
+
+  if (restoreSel.members && restoreSel.avatars) {
+    const urls = new Map<string, string[]>();
+    [...spMembers, ...spFronts].forEach(sp => {
+      const localId = idMap.get(normId(sp._id));
+      const cands = spAvatarCandidates(sp, fallbackUid);
+      if (localId && cands.length) urls.set(localId, cands);
+    });
+    await downloadAvatarsTo(urls, ctx);
+  }
+
   if (restoreSel.customFields && spFields.length > 0) {
     const fieldIdMap = await mergeFieldDefs(spFields.map((cf, i) => ({
       ids: [cf._id, cf.id, cf.uuid].map(normId).filter(Boolean),
@@ -73,7 +102,32 @@ export const importSimplyPlural = async (rawData: SpExportFile, ctx: RestoreCtx)
       return {...lm, customFields: newCF};
     }));
   }
-  if (restoreSel.frontHistory && spHistory.length > 0) {
-    await applyImportedHistory(convertSPSwitches(spHistory.map(s => ({id: normId(s._id), content: s})), idMap), ctx);
+
+  if (restoreSel.groups && spGroups.length > 0) {
+    const tags = spGroups.flatMap((g, i) => {
+      const id = normId(g._id ?? g.id);
+      if (!id) return [];
+      const parent = normId(g.parent);
+      const description = String(g.desc || '').trim();
+      return [{
+        id,
+        name: String(g.name || t('share.groupN', {n: i + 1})),
+        color: g.color,
+        parentId: parent && parent !== 'root' ? parent : null,
+        ...(description ? {description} : {}),
+      }];
+    });
+    const {groups, idMap: groupIdMap} = mergeSourceGroups(await getStoredList<MemberGroup>(KEYS.groups), tags, 'ext');
+    await store.set(KEYS.groups, groups);
+    const membersForGroups = await getStoredMembers();
+    await store.set(KEYS.members, membersForGroups.map(lm => withGroupIds(lm, localIds(groupIdMap, spGroups
+      .filter(g => asArray<unknown>(g.members).some(mid => idMap.get(normId(mid)) === lm.id))
+      .map(g => normId(g._id ?? g.id))))));
   }
+
+  if (restoreSel.frontHistory && asArray(rawData.frontHistory).length > 0) {
+    await applyImportedHistory(convertSPSwitches(spSwitchesWithNotes(rawData), idMap), ctx);
+  }
+
+  await applySpExtras(rawData, idMap, {journal: restoreSel.journal, mailbox: restoreSel.noteboards, chat: restoreSel.chat, polls: restoreSel.polls});
 };

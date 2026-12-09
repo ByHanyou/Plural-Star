@@ -31,4 +31,4 @@
 
 - React Native app targeting Android and iOS.
 - Android release scripts are defined in `package.json`.
-- iOS project still uses `PluralSpace` in native project names.
+- The Android application id and launcher alias still use `com.pluralspace.app`, the Google Play identity.

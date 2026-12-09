@@ -84,6 +84,7 @@ export const MirrorScreen = ({visible, peerId, displayName, feature, onClose}: P
   const status = statusLine();
 
   const openJournalEntry = (e: JournalEntry) => {
+    if (e.locked) return;
     if (e.password) {
       setPwInput('');
       setPwError(false);

@@ -3,15 +3,18 @@ import {log} from '../utils/log';
 import {ImportUserError, importErrorText} from './importError';
 import type {TFunction} from 'i18next';
 import ReactNativeBlobUtil from 'react-native-blob-util';
-import {Member, HistoryEntry, JournalEntry, ExportPayload, ChatMessage, MedicalData, PlannerData, AppSettings} from '../utils';
+import {Member, HistoryEntry, JournalEntry, ExportPayload, ChatMessage, MedicalData, PlannerData, AppSettings, migrateMemberProxy} from '../utils';
 import {store, KEYS, chatMsgKey} from '../storage';
-import {importZipBundle, readZipBundle, zipTextOf} from './zipBundle';
+import {stampSettings} from '../sync/settingsMerge';
+import {importZipBundle} from './zipBundle';
+import {openZipFile, zipText} from './zipReader';
+import type {ZipReader} from './zipReader';
 import {migrateInlineChatMedia} from '../utils/mediaMigrations';
 import {parallelMap} from '../utils/concurrency';
 import {stoppedSummary} from './progress';
 import {mergeHistoryEntries, getStoredList, getStoredMembers, mergeMediaIntoMembers} from './convert';
 import {looksLikeOurcana, looksLikeMultiplicity, looksLikeSP, looksLikeOctocon, isNativeBackup, findOurcanaJsonEntry} from './detect';
-import {RestoreCtx, runPhase, importAvatars, importBanners, mergeById, sameName, samePost, mergedWithStored} from './restoreCommon';
+import {RestoreCtx, runPhase, importAvatars, importBanners, importZipMedia, mergeById, sameName, samePost, mergedWithStored} from './restoreCommon';
 import {importOurcana} from './ourcana';
 import {importMultiplicity} from './multiplicity';
 import {importSimplyPlural} from './simplyPlural';
@@ -115,7 +118,7 @@ const restoreSharedPayload = async (data: Partial<ExportPayload>, ctx: RestoreCt
       if (!restoreSel.moods) newSettings.customMoods = currentSettings.customMoods || [];
     }
     if (restoreSel.moods) newSettings.customMoods = data.customMoods || data.settings?.customMoods || [];
-    await store.set(KEYS.settings, newSettings);
+    await store.set(KEYS.settings, stampSettings(currentSettings, newSettings));
   }
   if (restoreSel.palettes && data.palettes) await store.set(KEYS.palettes, await mergedWithStored(upd, KEYS.palettes, data.palettes, sameName));
   if (restoreSel.frontHistory && data.front !== undefined) await store.set(KEYS.front, data.front);
@@ -164,12 +167,12 @@ const restoreSharedPayload = async (data: Partial<ExportPayload>, ctx: RestoreCt
 
 const restoreBundle = async (path: string, ctx: RestoreCtx) => {
   const {restoreSel, importMode, setRestoreProgress, t} = ctx;
-  const {data} = await importZipBundle(path);
+  const {zip, data, avatarEntries, bannerEntries} = await importZipBundle(path);
   if (restoreSel.system && data.system) await store.set(KEYS.system, data.system);
   if (restoreSel.members && Array.isArray(data.members)) {
-    let mem: Member[] = data.members;
-    if (restoreSel.avatars) mem = mergeMediaIntoMembers(mem, 'avatar', await importAvatars(mediaMapOf(data.avatars), ctx));
-    if (restoreSel.banners) mem = mergeMediaIntoMembers(mem, 'banner', await importBanners(mediaMapOf(data.banners), ctx));
+    let mem: Member[] = migrateMemberProxy(data.members);
+    if (restoreSel.avatars) mem = mergeMediaIntoMembers(mem, 'avatar', await importZipMedia(avatarEntries, zip, 'avatar', ctx));
+    if (restoreSel.banners) mem = mergeMediaIntoMembers(mem, 'banner', await importZipMedia(bannerEntries, zip, 'banner', ctx));
     setRestoreProgress(t('share.progressSavingMembers'));
     await store.set(KEYS.members, importMode === 'update'
       ? mergeBackupMembers(await getStoredMembers(), mem)
@@ -190,7 +193,7 @@ const restoreNativeBackup = async (data: ExportPayload, ctx: RestoreCtx) => {
   }
   if (restoreSel.system && data.system) await store.set(KEYS.system, data.system);
   if (restoreSel.members && data.members) {
-    let membersAccum: Member[] = [...data.members];
+    let membersAccum: Member[] = [...migrateMemberProxy(data.members)];
     if (restoreSel.avatars && avatars.size > 0) membersAccum = mergeMediaIntoMembers(membersAccum, 'avatar', await importAvatars(avatars, ctx));
     if (restoreSel.banners && banners.size > 0) membersAccum = mergeMediaIntoMembers(membersAccum, 'banner', await importBanners(banners, ctx));
     setRestoreProgress(t('share.progressSavingMembers'));
@@ -206,22 +209,26 @@ const restoreNativeBackup = async (data: ExportPayload, ctx: RestoreCtx) => {
   await restoreSharedPayload(data, ctx);
 };
 
-const readRestoreSource = async (path: string, t: TFunction): Promise<{rawData: unknown; zipFiles: Record<string, Uint8Array> | null}> => {
+const readRestoreSource = async (path: string, t: TFunction): Promise<{rawData: unknown; zip: ZipReader | null}> => {
+  let zip: ZipReader | null = null;
+  try { zip = await openZipFile(path); } catch (e) { log.debug('import', e); }
+  if (zip) {
+    const inner = findOurcanaJsonEntry(zip.names);
+    if (!inner) throw new ImportUserError(t('share.invalidJsonBackup'));
+    return {rawData: JSON.parse((await zipText(zip, inner)) || ''), zip};
+  }
   let content = '';
   try { content = await ReactNativeBlobUtil.fs.readFile(path, 'utf8'); } catch (e) { log.debug('import', e); }
   try {
-    return {rawData: JSON.parse(content), zipFiles: null};
+    return {rawData: JSON.parse(content), zip: null};
   } catch {
-    const zb = await readZipBundle(path);
-    const inner = findOurcanaJsonEntry(zb.files);
-    if (!inner) throw new ImportUserError(t('share.invalidJsonBackup'));
-    return {rawData: JSON.parse(zipTextOf(zb.files[inner])), zipFiles: zb.files};
+    throw new ImportUserError(t('share.invalidJsonBackup'));
   }
 };
 
 const restoreFrom = async (path: string, ctx: RestoreCtx) => {
-  const {rawData, zipFiles} = await readRestoreSource(path, ctx.t);
-  if (looksLikeOurcana(rawData)) await importOurcana(rawData, ctx, zipFiles);
+  const {rawData, zip} = await readRestoreSource(path, ctx.t);
+  if (looksLikeOurcana(rawData)) await importOurcana(rawData, ctx, zip);
   else if (looksLikeMultiplicity(rawData)) await importMultiplicity(rawData, ctx);
   else if (looksLikeSP(rawData)) await importSimplyPlural(rawData, ctx);
   else if (looksLikeOctocon(rawData)) await importOctocon(rawData, ctx);

@@ -9,7 +9,7 @@ export const isAmparBytes = (b: Uint8Array): boolean =>
 
 const DECODE_YIELD_EVERY = 200;
 
-const AMPAR_KEEP_TABLES = new Set(['__config', 'systems', 'members', 'frontingEntries', 'customFields', 'tags', 'journalPosts', 'boardMessages']);
+const AMPAR_KEEP_TABLES = new Set(['__config', 'systems', 'members', 'frontingEntries', 'customFields', 'tags', 'journalPosts', 'boardMessages', 'notes']);
 
 const detachBuffers = (v: unknown, depth = 0): unknown => {
   if (depth > 12 || v === null || typeof v !== 'object') return v;

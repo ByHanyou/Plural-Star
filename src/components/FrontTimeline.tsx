@@ -6,7 +6,7 @@ import {useTranslation} from 'react-i18next';
 import {fontScale} from '../theme';
 import {useTheme} from '../themeContext';
 import {FlashList} from '@shopify/flash-list';
-import {HistoryEntry, Member, fmtTime, fmtDur, getLocale, TIER_I18N_KEY} from '../utils';
+import {HistoryEntry, Member, fmtTime, fmtDur, formatDate, getLocale, TIER_I18N_KEY} from '../utils';
 import {RANGE_MS, RANGE_KEYS, RANGE_LABEL, TIER_BAR, buildTimelineRows} from '../stats/timeline';
 import type {RangeKey, Span, Row} from '../stats/timeline';
 
@@ -33,7 +33,7 @@ export const FrontTimeline = ({history, members, singlet = false}: {
 
   const tickLabel = (ts: number): string => range === 'day'
     ? new Date(ts).toLocaleTimeString(getLocale(), {hour: 'numeric', minute: '2-digit'})
-    : new Date(ts).toLocaleDateString(getLocale(), {month: 'short', day: 'numeric'});
+    : formatDate(new Date(ts), {month: 'short', day: 'numeric'});
 
   const goEarlier = () => setEndAnchor(end - span);
   const goLater = () => {

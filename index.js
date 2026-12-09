@@ -4,6 +4,7 @@ import App from './App';
 import {name as appName} from './app.json';
 import {logError} from './src/utils/log';
 import {NOTIF_ID, noteFrontNotifDismissed, reassertFrontNotification, rearmFrontNotificationRefresh} from './src/services/frontNotification';
+import {startFriendAlerts} from './src/services/friendAlerts';
 
 const handleFrontNotifEvent = allowReassert => async event => {
   try {
@@ -25,5 +26,7 @@ notifee.onBackgroundEvent(handleFrontNotifEvent(true));
 notifee.onForegroundEvent(handleFrontNotifEvent(false));
 
 notifee.registerForegroundService(() => new Promise(() => {}));
+
+startFriendAlerts();
 
 AppRegistry.registerComponent(appName, () => App);

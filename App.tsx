@@ -7,6 +7,7 @@ import {useTranslation} from 'react-i18next';
 import './src/i18n/i18n';
 
 import {findSelfMember} from './src/utils';
+import {secretSet} from './src/utils/locks';
 
 import {SetupScreen} from './src/screens/SetupScreen';
 import {LockScreen} from './src/screens/LockScreen';
@@ -30,14 +31,14 @@ import type {Startup} from './src/app/startup/loadAll';
 import {TabHost, initialTabMemory} from './src/app/TabHost';
 import type {TabMemory} from './src/app/TabHost';
 import {AppModals} from './src/app/AppModals';
+import {FarewellDialog} from './src/app/FarewellDialog';
 import {useAppTheme} from './src/app/useAppTheme';
 import {ThemeProvider} from './src/themeContext';
 import {installDataChangeBridge} from './src/app/dataChanges';
-import {useBackToFront, useStartupLifecycle, useSyncReload, useSyncAlerts, useFrontMailAlert, usePermissionsOnce, useLastLocation, useFrontShare} from './src/app/lifecycle';
+import {useBackToFront, useStartupLifecycle, useSyncReload, useSyncAlerts, useFrontMailAlert, usePermissionsOnce, useFarewellOnce, useLastLocation, useFrontShare} from './src/app/lifecycle';
 import {completeSetup} from './src/store/actions';
-import {requestPermissions} from './src/utils/permissions';
-
-const SETUP_PERMISSIONS_DELAY_MS = 500;
+import {logError} from './src/utils/log';
+import {startMods, useModStore} from './src/mods/modRuntime';
 
 const MemoFrontScreen = React.memo(FrontScreen);
 const MemoStatusScreen = React.memo(StatusScreen);
@@ -90,6 +91,14 @@ function MainAppContent() {
   const selfMemberId = selfMember?.id;
   useFrontShare(loaded, front, members, selfMemberId);
 
+  const modWrappers = useModStore(s => s.wrappers);
+  const appLockOn = secretSet(appSettings.appLockHash, appSettings.appLockPassword);
+  const unlocked = loaded && !firstRun && !(locked && appLockOn);
+  useEffect(() => {
+    if (unlocked) startMods().catch(e => logError('mods', e));
+  }, [unlocked]);
+  const farewell = useFarewellOnce(unlocked);
+
   if (!loaded) {
     return <SplashView />;
   }
@@ -98,23 +107,22 @@ function MainAppContent() {
     return (
       <ThemeProvider value={C}>
         <SafeAreaView edges={['top']} style={[styles.root, {backgroundColor: C.bg}]}>
-          <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+          <StatusBar barStyle="light-content" />
           <SetupScreen onSave={async s => {
             await completeSetup(s);
             setFirstRun(false);
-            setTimeout(requestPermissions, SETUP_PERMISSIONS_DELAY_MS);
           }} />
         </SafeAreaView>
       </ThemeProvider>
     );
   }
 
-  if (locked && appSettings.appLockPassword) {
+  if (locked && appLockOn) {
     return (
       <ThemeProvider value={C}>
         <SafeAreaView edges={['top']} style={[styles.root, {backgroundColor: C.bg}]}>
-          <StatusBar barStyle={C.isLight ? 'dark-content' : 'light-content'} backgroundColor="transparent" translucent />
-          <LockScreen password={appSettings.appLockPassword} systemName={system.name} onUnlock={() => setLocked(false)} />
+          <StatusBar barStyle={C.isLight ? 'dark-content' : 'light-content'} />
+          <LockScreen hash={appSettings.appLockHash} legacy={appSettings.appLockPassword} systemName={system.name} onUnlock={() => setLocked(false)} />
         </SafeAreaView>
       </ThemeProvider>
     );
@@ -132,17 +140,22 @@ function MainAppContent() {
     history: <MemoHistoryScreen singlet={isSinglet} selfId={selfMemberId} />,
   };
 
-  return (
-    <ThemeProvider value={C}>
-      <View style={[styles.root, {backgroundColor: C.bg}]}>
-        <StatusBar barStyle={C.isLight ? 'dark-content' : 'light-content'} backgroundColor="transparent" translucent />
-        <AppHeader systemName={system.name || t('systemProfile.unnamed')} canLock={!!appSettings.appLockPassword} onLock={() => setLocked(true)} onOpenSettings={openSystem}
-          onOpenProfile={isSinglet ? undefined : openSystemProfile} />
-        <TabHost isSinglet={isSinglet} screens={screens} memory={tabMemoryRef} />
-        <AppModals isSinglet={isSinglet} selfMember={selfMember} />
-      </View>
-    </ThemeProvider>
+  let main: React.ReactNode = (
+    <View style={[styles.root, {backgroundColor: C.bg}]}>
+      <StatusBar barStyle={C.isLight ? 'dark-content' : 'light-content'} />
+      <AppHeader systemName={system.name || t('systemProfile.unnamed')} canLock={appLockOn} onLock={() => setLocked(true)} onOpenSettings={openSystem}
+        onOpenProfile={isSinglet ? undefined : openSystemProfile} />
+      <TabHost isSinglet={isSinglet} screens={screens} memory={tabMemoryRef} />
+      <AppModals isSinglet={isSinglet} selfMember={selfMember} />
+      <FarewellDialog visible={farewell.visible} onClose={farewell.close} />
+    </View>
   );
+  for (let i = modWrappers.length - 1; i >= 0; i--) {
+    const ModWrapper = modWrappers[i].component;
+    main = <ModWrapper key={`${modWrappers[i].id}-${i}`}>{main}</ModWrapper>;
+  }
+
+  return <ThemeProvider value={C}>{main}</ThemeProvider>;
 }
 
 export default function App() {

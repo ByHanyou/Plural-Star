@@ -1,6 +1,7 @@
 {
   "extends": "@react-native/typescript-config",
   "compilerOptions": {
-    "types": []
+    "types": [],
+    "customConditions": ["react-native-legacy-deep-imports", "react-native"]
   }
 }

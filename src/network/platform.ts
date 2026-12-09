@@ -133,6 +133,7 @@ const platform: PlatformAdapter = {
       clearTimeout(timer);
     }
   },
+  openSocket: (url, token) => new WebSocket(url, null, token ? {headers: {Authorization: `Bearer ${token}`}} : undefined),
   onForeground(fn) {
     AppState.addEventListener('change', s => {
       if (s === 'active') fn();

@@ -35,7 +35,7 @@ export const handleSPFileImport = async (ctx: SPFileCtx) => {
       if (m?.name) m.name = cleanImportedName(m.name);
       return m;
     });
-    setExtPreview({source: 'spfile', system: {content: systemInfo}, members: sanitized, switches: spHistory, groups: spGroups, customFields: spCustomFields});
+    setExtPreview({source: 'spfile', system: {content: systemInfo}, members: sanitized, switches: spHistory, groups: spGroups, customFields: spCustomFields, data});
     setImportSource('spfile');
   } catch (e) {
     if (!isPickerCancel(e)) Alert.alert(t('share.importFailed'), importErrorText(e, t));

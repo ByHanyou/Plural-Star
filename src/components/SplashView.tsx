@@ -5,7 +5,7 @@ import {Fonts, DEFAULT_THEME} from '../theme';
 
 export const SplashView = () => (
   <View style={[styles.loading, {backgroundColor: DEFAULT_THEME.bg}]}>
-    <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+    <StatusBar barStyle="light-content" />
     <Image source={require('../assets/splash-logo.png')} accessibilityElementsHidden importantForAccessibility="no" style={styles.splashLogo} resizeMode="contain" />
     <Text style={[styles.splashName, {color: DEFAULT_THEME.accent}]}>Plural Star</Text>
   </View>

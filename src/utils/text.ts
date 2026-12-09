@@ -35,8 +35,15 @@ export const emojiClusters = (s: string): string[] => {
   return out;
 };
 
-export const normalizeMemberEmoji = (v: string): string | undefined => {
-  const s = emojiClusters(String(v ?? '').replace(/\s+/g, '')).slice(0, 3).join('').replace(/\u200D+$/, '');
+export const PROXY_MAX_CLUSTERS = 6;
+
+export const normalizeMemberProxy = (v: string): string | undefined => {
+  const s = emojiClusters(String(v ?? '')).slice(0, PROXY_MAX_CLUSTERS).join('').replace(/\u200D+$/, '');
+  return s || undefined;
+};
+
+export const trimMemberProxy = (v: string | undefined): string | undefined => {
+  const s = String(v ?? '').trim();
   return s || undefined;
 };
 
@@ -74,3 +81,8 @@ export const getInitials = (name: string): string =>
   }).join('');
 
 export const asStr = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
+
+const BARE_GENDER_SIGN = /[♀♂](?![︎️])/g;
+
+export const genderSignsAsEmoji = (s: string): string =>
+  s.includes('♀') || s.includes('♂') ? s.replace(BARE_GENDER_SIGN, '$&️') : s;

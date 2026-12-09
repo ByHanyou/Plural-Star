@@ -61,6 +61,7 @@ export interface PlatformAdapter {
   unnamedFriend(): string;
   defaultSystemName(): string;
   http(url: string, req: HttpRequest, timeoutMs: number): Promise<HttpResponse>;
+  openSocket(url: string, token: string): WebSocket;
   onForeground(fn: () => void): void;
   waitForStorage(): Promise<boolean>;
   push: PushAdapter | null;

@@ -26,6 +26,7 @@ import {handleSPFileImport} from '../../import/spFile';
 import {Busy, CategoryCard, ChoiceBtn, Divider, HIDDEN, Para, PreviewHead, SectionRow, StatusBox, WideBtn, categoryLabels} from './ShareParts';
 import {BackupSection} from './BackupSection';
 import {useImportProgress} from './useImportProgress';
+import type {ZipReader} from '../../import/zipReader';
 
 const ALL_EXT_SEL = {system: true, members: true, avatars: true, banners: true, frontHistory: true, customFields: true, groups: true, journal: true, chat: true, polls: true, relationships: true, mailbox: true, displayNames: true, pronouns: true};
 type ExtSel = typeof ALL_EXT_SEL;
@@ -70,7 +71,7 @@ export const ImportSection = () => {
   const [extPreview, setExtPreview] = useState<ExtPreview | null>(null);
   const [extSel, setExtSel] = useState<ExtSel>(ALL_EXT_SEL);
   const [psAvatarIndex, setPsAvatarIndex] = useState<Map<string, string> | null>(null);
-  const [psZipFiles, setPsZipFiles] = useState<Record<string, Uint8Array> | null>(null);
+  const [psZip, setPsZip] = useState<ZipReader | null>(null);
   const {reset: resetProgress} = progress;
 
   useEffect(() => {
@@ -78,8 +79,8 @@ export const ImportSection = () => {
   }, [importStatus, resetProgress]);
 
   const ctx = {
-    extPreview, extSel, importMode, system, members, history, extToken, psZipFiles, psAvatarIndex, t,
-    setRestoreError, setExtPreview, setExtToken, setExtLoading, setImportStatus, setImportMsg, setImportSource, setPsAvatarIndex, setPsZipFiles,
+    extPreview, extSel, importMode, system, members, history, extToken, psZip, psAvatarIndex, t,
+    setRestoreError, setExtPreview, setExtToken, setExtLoading, setImportStatus, setImportMsg, setImportSource, setPsAvatarIndex, setPsZip,
     setRestoreProgress: progress.setRestoreProgress, onDataImported: reloadAll,
   };
 
@@ -148,12 +149,14 @@ export const ImportSection = () => {
       case 'pluralkit': return {
         title: p.system.name || t('share.system'), sub: countsLine(p.members.length, p.switches.length),
         rows: [systemRow, membersRow(p.members.length), row('displayNames', t('share.usePkDisplayNames'), t('share.usePkDisplayNamesHint')), row('pronouns', t('share.importPronouns'), t('share.importPronounsHint')),
-          avatarsRow, row('banners', t('share.banners')), frontRow(p.switches.length), ...groupsRows(p.groups.length)],
+          avatarsRow, row('banners', t('share.banners')), ...when(p.members.some(m => !!m.birthday), fieldsRow), frontRow(p.switches.length), ...groupsRows(p.groups.length)],
         run: () => handleExtImport(ctx),
       };
       case 'spfile': return {
         title: p.system.content?.username || p.system.username || t('share.system'), sub: countsLine(p.members.length, p.switches.length),
-        rows: [systemRow, membersRow(p.members.length), avatarsRow, frontRow(p.switches.length), ...groupsRows(p.groups.length)],
+        rows: [systemRow, membersRow(p.members.length), avatarsRow, frontRow(p.switches.length), ...groupsRows(p.groups.length),
+          ...when((p.data?.notes || []).length > 0, journalRow), ...when((p.data?.boardMessages || []).length > 0, row('mailbox', t('mailbox.title'))),
+          ...when((p.data?.chatMessages || []).length > 0, chatRow), ...when((p.data?.polls || []).length > 0, row('polls', t('polls.title')))],
         run: () => handleExtImport(ctx),
       };
       case 'ampersand': return {
@@ -163,13 +166,14 @@ export const ImportSection = () => {
       };
       case 'tupperbox': return {
         title: 'Tupperbox', sub: `${t('share.membersCount', {count: p.tuppers.length})}${p.groups.length > 0 ? ` · ${t('share.groupsCount', {count: p.groups.length})}` : ''}`,
-        rows: [membersRow(p.tuppers.length), ...groupsRows(p.groups.length)],
+        rows: [membersRow(p.tuppers.length), ...when(p.tuppers.some(tp => !!tp?.avatar_url), avatarsRow), ...groupsRows(p.groups.length)],
         run: () => handleTupperboxConfirm(ctx),
       };
       case 'pluralspace': return {
         title: p.system.name || t('share.system'), sub: countsLine(p.members.length, p.switches.length),
-        rows: [systemRow, membersRow(p.members.length), avatarsRow, fieldsRow, frontRow(p.switches.length), ...groupsRows(p.groups.length),
-          ...when(p.journal.length > 0, journalRow), ...when(p.chat.length > 0, chatRow), ...when(p.polls.length > 0, row('polls', t('polls.title'))),
+        rows: [systemRow, membersRow(p.members.length), avatarsRow, ...when(!!p.system.banner_media_path || p.members.some(m => !!m.banner_media_path), row('banners', t('share.banners'))),
+          fieldsRow, frontRow(p.switches.length), ...groupsRows(p.groups.length),
+          ...when(p.journal.length > 0, journalRow), ...when(p.noteboards.length > 0, row('mailbox', t('mailbox.title'))), ...when(p.chat.length > 0, chatRow), ...when(p.polls.length > 0, row('polls', t('polls.title'))),
           ...when(p.relationships.length > 0, row('relationships', t('systemMap.title')))],
         run: () => handlePluralSpaceConfirm(ctx),
       };

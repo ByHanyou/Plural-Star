@@ -14,6 +14,7 @@ import type {
   WhiteboardStroke,
 } from '../../utils';
 import { CLOUD_MEDIA_MARK } from '../../cloud/cloudKeys';
+import { entryLocked } from '../../utils/locks';
 import { allowedCustomFrontIdsFor, allowedFacetIdsFor, effectiveScope, EffectiveScope, frontVisibilityFor } from '../frontShare';
 import {
   MirrorFeature,
@@ -326,7 +327,8 @@ const buildJournal = async (src: MirrorSource, scope: EffectiveScope): Promise<M
   const privateIds = new Set(allMembers.filter((m): m is Member => !!m && !!m.private).map(m => m.id));
   const shared = list
     .filter((e): e is JournalEntry => !!e && (scope.mode === 'all' || scope.ids.has(e.id)))
-    .filter(e => !(Array.isArray(e.authorIds) && e.authorIds.some(id => privateIds.has(id))));
+    .filter(e => !(Array.isArray(e.authorIds) && e.authorIds.some(id => privateIds.has(id))))
+    .map(e => (entryLocked(e) ? {...e, body: '', password: undefined, passwordHash: undefined, locked: true} : e));
   return {payload: shared, media: [], gifSrc: none()};
 };
 

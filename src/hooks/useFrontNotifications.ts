@@ -2,7 +2,6 @@ import {useEffect, useMemo, useRef} from 'react';
 import {AppState} from 'react-native';
 import {FrontState, Member, AppSettings} from '../utils';
 import {showFrontNotification, clearFrontNotification, scheduleFrontNotificationRefresh, cancelFrontNotificationRefresh, clearFrontDismissGuard} from '../services/frontNotification';
-import {showFriendUpdateAlert} from '../services/friendAlerts';
 import {scheduleFrontCheckReminder, cancelFrontCheckReminder} from '../services/reminders';
 import {NetworkManager} from '../network/NetworkManager';
 import {endFriendsActivity} from '../services/LiveActivityService';
@@ -41,30 +40,6 @@ export const useFrontNotifications = (front: FrontState | null, members: Member[
     });
     return () => { if (debounce) clearTimeout(debounce); unsub(); };
   }, [front, namesSig, appSettings.notificationsEnabled, persistent, systemName]);
-
-  useEffect(() => {
-    const lastSeen = new Map<string, string>();
-    let primed = false;
-    const unsub = NetworkManager.subscribe(s => {
-      if (!primed) {
-        for (const f of s.friends) {
-          if (isAcceptedFriend(f)) lastSeen.set(f.peerId, JSON.stringify(f.lastStatus ?? null));
-        }
-        primed = true;
-        return;
-      }
-      for (const f of s.friends) {
-        if (!isAcceptedFriend(f)) continue;
-        const prev = lastSeen.get(f.peerId);
-        const cur = JSON.stringify(f.lastStatus ?? null);
-        if (cur !== prev) {
-          lastSeen.set(f.peerId, cur);
-          if (appSettings.notificationsEnabled) showFriendUpdateAlert(f).catch(e => logError('notif', e));
-        }
-      }
-    });
-    return () => unsub();
-  }, [appSettings.notificationsEnabled]);
 
   useEffect(() => {
     if (!front || !appSettings.notificationsEnabled || !persistent) return;

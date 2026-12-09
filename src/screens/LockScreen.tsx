@@ -7,23 +7,30 @@ import {fontScale, initialOn} from '../theme';
 import {useTheme} from '../themeContext';
 import {useKeyboardBehavior} from '../hooks/useKeyboardBehavior';
 import {entry} from './entryStyles';
+import {checkSecret} from '../utils/secrets';
 
 interface Props {
-  password: string;
+  hash?: string;
+  legacy?: string;
   systemName?: string;
   onUnlock: () => void;
 }
 
-export const LockScreen = ({password, systemName, onUnlock}: Props) => {
+export const LockScreen = ({hash, legacy, systemName, onUnlock}: Props) => {
   const T = useTheme();
   const fs = fontScale(T);
   const {t} = useTranslation();
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
   const behavior = useKeyboardBehavior();
 
-  const submit = () => {
-    if (input === password) {
+  const submit = async () => {
+    if (checking) return;
+    setChecking(true);
+    const ok = await checkSecret(input, hash, legacy);
+    setChecking(false);
+    if (ok) {
       setInput('');
       setError('');
       onUnlock();
@@ -53,7 +60,7 @@ export const LockScreen = ({password, systemName, onUnlock}: Props) => {
             style={[entry.input, {backgroundColor: T.surface, color: T.text, borderColor: error ? T.danger : T.border, fontSize: fs(14)}]}
           />
           {error ? <Text style={{fontSize: fs(12), color: T.danger, marginBottom: 10, marginTop: -8}}>{error}</Text> : null}
-          <TouchableOpacity onPress={submit} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel={t('lock.unlock')} style={[entry.btn, {backgroundColor: T.accent}]}>
+          <TouchableOpacity onPress={submit} disabled={checking} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel={t('lock.unlock')} accessibilityState={{busy: checking}} style={[entry.btn, {backgroundColor: T.accent, opacity: checking ? 0.6 : 1}]}>
             <Text style={[entry.btnText, {color: initialOn(T.accent), fontSize: fs(15)}]}>{t('lock.unlock')}</Text>
           </TouchableOpacity>
         </View>

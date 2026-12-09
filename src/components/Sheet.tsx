@@ -2,7 +2,7 @@ import React, {ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useSt
 import {View, ScrollView, TouchableOpacity, StyleSheet, Platform} from 'react-native';
 import {Text} from './AppText';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {TrueSheet} from '@lodev09/react-native-true-sheet';
+import {TrueSheet, type ScrollableOptions} from '@lodev09/react-native-true-sheet';
 import {Fonts} from '../theme';
 import {useTheme} from '../themeContext';
 import {useTranslation} from 'react-i18next';
@@ -22,11 +22,13 @@ const isIPad = Platform.OS === 'ios' && Platform.isPad;
 const ANDROID_NAV_BAR_FLOOR = 24;
 const PRESENT_RETRY_MS = 800;
 const PRESENT_MAX_ATTEMPTS = 10;
+const SCROLLABLE_OPTIONS: ScrollableOptions = {contentInsetAdjustment: 'never'};
 
 export const Sheet = ({visible, title, onClose, children, footer, headerAction}: SheetProps) => {
   const T = useTheme();
   const {t} = useTranslation();
   const sheetRef = useRef<TrueSheet>(null);
+  const scrollRef = useRef<ScrollView>(null);
   const insets = useSafeAreaInsets();
   const rawBottomInset = isIPad ? 0 : insets.bottom;
   const bottomInset = Platform.OS === 'android'
@@ -97,6 +99,7 @@ export const Sheet = ({visible, title, onClose, children, footer, headerAction}:
       detents={[0.92]}
       cornerRadius={20}
       backgroundColor={T.card}
+      backgroundStyle={{backgroundColor: T.card}}
       onDidPresent={() => {
         presentedRef.current = true;
         dismissingRef.current = false;
@@ -115,7 +118,9 @@ export const Sheet = ({visible, title, onClose, children, footer, headerAction}:
         setMountChildren(false);
         if (visibleRef.current) onCloseRef.current();
       }}
-      scrollable
+      scrollableRef={scrollRef}
+      scrollableOptions={SCROLLABLE_OPTIONS}
+      style={s.content}
       header={
         <View style={[s.header, {borderBottomColor: T.border, backgroundColor: T.card}]}>
           <Text style={[s.title, {color: T.text, flex: 1, marginRight: 8}]} accessibilityRole="header" numberOfLines={1}>{title}</Text>
@@ -127,6 +132,7 @@ export const Sheet = ({visible, title, onClose, children, footer, headerAction}:
       }
     >
       <ScrollView
+        ref={scrollRef}
         style={s.body}
         contentContainerStyle={{paddingBottom: scrollPaddingBottom}}
         showsVerticalScrollIndicator
@@ -156,6 +162,7 @@ const s = StyleSheet.create({
   title: {fontFamily: Fonts.display, fontSize: 22, fontWeight: '600', fontStyle: 'italic'},
   closeBtn: {padding: 4},
   closeX: {fontSize: 16},
+  content: {flex: 1},
   body: {flex: 1, paddingHorizontal: 20, paddingTop: 16},
   footer: {
     flexDirection: 'row',

@@ -4,7 +4,7 @@ import {Text, TextInput} from './AppText';
 import {fontScale} from '../theme';
 import {useTheme} from '../themeContext';
 import i18n from '../i18n/i18n';
-import {clamp, daysInMonth, getLocale, uses12HourClock, dayPeriodLabel} from '../utils';
+import {clamp, dateFieldOrder, daysInMonth, formatDate, getLocale, uses12HourClock, dayPeriodLabel} from '../utils';
 import {sectionLabel} from './controls';
 
 type DateTimeEditorMode =
@@ -147,10 +147,37 @@ export const DateTimeEditor = ({date, onChange, label, a11yLabel, mode = 'dateti
     if (mode === 'time') return date.toLocaleTimeString(loc, {hour: 'numeric', minute: '2-digit'});
     if (mode === 'year') return String(year);
     if (mode === 'month') return date.toLocaleDateString(loc, {month: 'long'});
-    if (mode === 'monthYear') return date.toLocaleDateString(loc, {month: 'short', year: 'numeric'});
-    if (mode === 'monthDay') return date.toLocaleDateString(loc, {month: 'short', day: 'numeric'});
-    if (mode === 'date') return date.toLocaleDateString(loc, {month: 'short', day: 'numeric', year: 'numeric'});
-    return date.toLocaleString(loc, {month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'});
+    if (mode === 'monthYear') return formatDate(date, {month: 'short', year: 'numeric'});
+    if (mode === 'monthDay') return formatDate(date, {month: 'short', day: 'numeric'});
+    if (mode === 'date') return formatDate(date, {month: 'short', day: 'numeric', year: 'numeric'});
+    return formatDate(date, {month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'});
+  };
+
+  const dateCells = {
+    m: showMonth ? (
+      <EditableCell
+        key="m"
+        value={month + 1} pad={2} min={1} max={12}
+        onCommit={commitMonth} onStep={d => stepBy('month', d)}
+        width={44} label={i18n.t('dateFormat.month')} a11yLabel={i18n.t('a11y.month')}
+      />
+    ) : null,
+    d: showDay ? (
+      <EditableCell
+        key="d"
+        value={day} pad={2} min={1} max={daysInMonth(year, month)}
+        onCommit={commitDay} onStep={d => stepBy('day', d)}
+        width={44} label={i18n.t('dateFormat.day')} a11yLabel={i18n.t('a11y.day')}
+      />
+    ) : null,
+    y: showYear ? (
+      <EditableCell
+        key="y"
+        value={year} pad={4} min={MIN_YEAR} max={MAX_YEAR}
+        onCommit={commitYear} onStep={d => stepBy('year', d)}
+        width={60} label={i18n.t('dateFormat.year')} a11yLabel={i18n.t('a11y.year')}
+      />
+    ) : null,
   };
 
   const canExpand = collapsible && !readOnly;
@@ -173,27 +200,7 @@ export const DateTimeEditor = ({date, onChange, label, a11yLabel, mode = 'dateti
       {expanded && !readOnly && (
         <View style={{backgroundColor: T.card, borderWidth: 1, borderColor: T.border, borderRadius: 8, marginTop: 6, padding: 12}}>
           <View style={{flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4, flexWrap: 'wrap'}}>
-            {showMonth && (
-              <EditableCell
-                value={month + 1} pad={2} min={1} max={12}
-                onCommit={commitMonth} onStep={d => stepBy('month', d)}
-                width={44} label={i18n.t('dateFormat.month')} a11yLabel={i18n.t('a11y.month')}
-              />
-            )}
-            {showDay && (
-              <EditableCell
-                value={day} pad={2} min={1} max={daysInMonth(year, month)}
-                onCommit={commitDay} onStep={d => stepBy('day', d)}
-                width={44} label={i18n.t('dateFormat.day')} a11yLabel={i18n.t('a11y.day')}
-              />
-            )}
-            {showYear && (
-              <EditableCell
-                value={year} pad={4} min={MIN_YEAR} max={MAX_YEAR}
-                onCommit={commitYear} onStep={d => stepBy('year', d)}
-                width={60} label={i18n.t('dateFormat.year')} a11yLabel={i18n.t('a11y.year')}
-              />
-            )}
+            {dateFieldOrder().map(field => dateCells[field])}
             {showTime && (
               <>
                 {(showMonth || showDay || showYear) && <View style={{width: 12}} />}

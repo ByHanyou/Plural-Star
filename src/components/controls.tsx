@@ -167,8 +167,8 @@ export const AvatarLink = ({ownerId, onLinked, toggleStyle, rowStyle}: {
   );
 };
 
-export const PasswordSection = ({label, on, setOn, value, onChange, placeholder, addLabel, removeLabel, desc, style}: {
-  label: string; on: boolean; setOn: (on: boolean) => void; value: string; onChange: (v: string) => void; placeholder: string; addLabel: string; removeLabel: string; desc?: string; style?: StyleProp<ViewStyle>;
+export const PasswordSection = ({label, on, setOn, value, onChange, placeholder, addLabel, removeLabel, desc, style, isSet}: {
+  label: string; on: boolean; setOn: (on: boolean) => void; value: string; onChange: (v: string) => void; placeholder: string; addLabel: string; removeLabel: string; desc?: string; style?: StyleProp<ViewStyle>; isSet?: boolean;
 }) => {
   const T = useTheme();
   const {t} = useTranslation();
@@ -182,7 +182,7 @@ export const PasswordSection = ({label, on, setOn, value, onChange, placeholder,
         </TouchableOpacity>
       </View>
       {on && (
-        <TextInput value={value} onChangeText={onChange} accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={T.muted} secureTextEntry
+        <TextInput value={value} onChangeText={onChange} accessibilityLabel={placeholder} placeholder={isSet ? '••••••••' : placeholder} placeholderTextColor={T.muted} secureTextEntry
           style={{backgroundColor: T.surface, color: T.text, borderWidth: 1, borderColor: T.border, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: fs(14)}} />
       )}
       {desc ? <Text style={{fontSize: fs(11), color: T.muted, lineHeight: fs(15), marginTop: 6}}>{desc}</Text> : null}

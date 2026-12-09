@@ -1,6 +1,6 @@
 import notifee, {AndroidImportance, AndroidVisibility, AndroidStyle} from 'react-native-notify-kit';
 import {AppState, Platform} from 'react-native';
-import {AppSettings, FrontState, Member, fmtDur, fmtTime, frontSessionStart, memberNames, translateMood} from '../utils';
+import {AppSettings, FrontState, Member, fmtDur, fmtTime, frontSessionStart, memberNames, setDateOrder, translateMood} from '../utils';
 import {store, KEYS} from '../storage';
 import {setTerminologyOverrides, setTierNameOverrides} from '../i18n/terminology';
 import {log, logError} from '../utils/log';
@@ -11,6 +11,7 @@ import {friendNotifyLevel} from '../network/friendState';
 import {frontShareLines} from '../network/frontShare';
 import i18n from '../i18n/i18n';
 import {ANDROID_BASE, durSuffix, timestampTrigger} from './notify';
+import {FRIEND_ALERT_PREFIX} from './friendAlerts';
 
 const NOTIF_CHANNEL_ID = 'plural-space-front';
 export const NOTIF_ID = 'ps-front-status';
@@ -182,7 +183,7 @@ const cancelStaleFriendNotifs = async (keepIds: Set<string>) => {
     const displayed = await notifee.getDisplayedNotifications();
     for (const d of displayed) {
       const nid = d.notification?.id || d.id;
-      if (nid && typeof nid === 'string' && nid.startsWith(FRIEND_NOTIF_PREFIX) && !keepIds.has(nid)) {
+      if (nid && typeof nid === 'string' && nid.startsWith(FRIEND_NOTIF_PREFIX) && !nid.startsWith(FRIEND_ALERT_PREFIX) && !keepIds.has(nid)) {
         try { await notifee.cancelNotification(nid); } catch (e) { logError('notif', e); }
       }
     }
@@ -245,6 +246,7 @@ const loadPersistentFrontState = async (): Promise<{settings: AppSettings | null
   if (settings && (settings.notificationsEnabled === false || settings.persistentFrontNotif === false)) return null;
   setTerminologyOverrides(settings?.terminology);
   setTierNameOverrides(settings?.tierNames);
+  setDateOrder(settings?.dateOrder);
   const front = await store.get<FrontState>(KEYS.front, null);
   const members = await store.get<Member[]>(KEYS.members, []);
   return {settings, front, members: members || []};

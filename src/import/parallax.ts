@@ -58,6 +58,7 @@ export const handleParallaxConfirm = (ctx: ParallaxCtx) => {
               color: normHex(m.color_theme),
               description: String(m.description || ''),
               archived: m.is_active === false,
+              ...(typeof m.sort_order === 'number' ? {sortOrder: m.sort_order} : {}),
             });
             const local = idMap.get(srcKey.replace(/^[a-z]+:/, ''));
             if (local) idMap.set(String(m.id), local);

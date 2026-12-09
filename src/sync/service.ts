@@ -10,6 +10,7 @@ import { FRONT_CLEARED_KEY, NetMessage, NetworkSettings, SYNC_STATE_KEY, SyncChu
 import { isAcceptedDevice } from '../network/friendState';
 import { emptyListOverPopulated, frontStartTime, mergeCustomFieldDefs, realMemberCount, remapMemberFieldIds, rosterDropsLiveMembers } from './conflicts';
 import { canonicalForSync, clearMediaHashMemo, hashAll, syncHash } from './hash';
+import { mergeSettingsRaw } from './settingsMerge';
 import { applyChatMedia, applyMedia, preserveLocalMedia, preserveLocalSystemMedia, SyncIO } from './media';
 import { SnapshotMemo, SYNC_EXCLUDE } from './snapshot';
 import { fanoutSender, pacedSender, sendSyncItems, SYNC_MAX_PARTS, SyncItem } from './transfer';
@@ -379,6 +380,12 @@ export class SyncService {
           await remapMemberFieldIds(this.io, res.remap);
           continue;
         }
+      }
+      if (k === KEYS.settings && !cloning && !resolved && localRaw != null) {
+        await storage.setRaw(k, mergeSettingsRaw(incoming.v, localRaw));
+        this.lastHashes[k] = incoming.h;
+        applied.push(k);
+        continue;
       }
       const writeValue = async () => {
         await this.writeIncoming(k, incoming, localRaw);

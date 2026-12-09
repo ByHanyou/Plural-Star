@@ -4,7 +4,7 @@ import {useTranslation} from 'react-i18next';
 import {Text} from '../../components/AppText';
 import {fontScale} from '../../theme';
 import {useTheme} from '../../themeContext';
-import {PlannerData, getLocale, firstDayOfWeek} from '../../utils';
+import {PlannerData, formatDate, getLocale, firstDayOfWeek} from '../../utils';
 import {useAppStore} from '../../store/appStore';
 import {savePlanner} from '../../store/actions';
 import {ColorCarousel} from '../../components/ColorCarousel';
@@ -25,7 +25,7 @@ export const MonthCalendar = ({planner, viewMonth, onViewMonth, selected, onSele
   const grid = useMemo(() => monthGrid(viewMonth, weekStart), [viewMonth, weekStart]);
   const todayKey = dayKey(new Date());
   const selectedKey = dayKey(selected);
-  const monthLabel = viewMonth.toLocaleDateString(locale, {month: 'long', year: 'numeric'});
+  const monthLabel = formatDate(viewMonth, {month: 'long', year: 'numeric'});
   const shiftMonth = (delta: number) => onViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + delta, 1));
   const navButton = (delta: number, label: string, glyph: string) => (
     <TouchableOpacity onPress={() => shiftMonth(delta)} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={label} style={{padding: 8}} hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}>
@@ -56,7 +56,7 @@ export const MonthCalendar = ({planner, viewMonth, onViewMonth, selected, onSele
             const dayList = appointmentsOn(planner, d);
             const count = dayList.length;
             const dots = Array.from(new Set(dayList.map(a => a.color || markColor))).slice(0, 3);
-            const label = `${d.toLocaleDateString(locale, {weekday: 'long', month: 'long', day: 'numeric'})}${count > 0 ? `, ${t('planner.apptCount', {count})}` : ''}`;
+            const label = `${formatDate(d, {weekday: 'long', month: 'long', day: 'numeric'})}${count > 0 ? `, ${t('planner.apptCount', {count})}` : ''}`;
             return (
               <TouchableOpacity key={col} onPress={() => { onSelect(new Date(d)); if (!inMonth) onViewMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}
                 activeOpacity={0.7} accessibilityRole="button" accessibilityState={{selected: isSel}} accessibilityLabel={isToday ? t('planner.todayA11y', {date: label}) : label}

@@ -4,7 +4,7 @@ import {PALETTE} from '../themeColors';
 import {uid} from './collections';
 import {nameCompare} from './intl';
 import {tagKey} from './tags';
-import {asStr} from './text';
+import {asStr, trimMemberProxy} from './text';
 
 export const isRosterMember = (m: Member): boolean =>
   !m.isCustomFront && !m.isFacet && !m.deleted;
@@ -48,13 +48,37 @@ export const cloneMemberFrom = (f: Member, sel: CloneSelection): Member => ({
   pronouns: sel.pronouns ? (f.pronouns || '') : '',
   role: sel.role ? (f.role || '') : '',
   color: sel.color ? f.color : PALETTE[0],
-  emoji: sel.color ? f.emoji : undefined,
+  proxy: sel.color ? trimMemberProxy(f.proxy) : undefined,
   description: sel.description ? (f.description || '') : '',
   tags: [],
   groupIds: [],
   createdAt: Date.now(),
   isFacet: f.isFacet || undefined,
 });
+
+export const migrateMemberProxy = (members: Member[]): Member[] => {
+  let changed = false;
+  const out = members.map(m => {
+    if (!m || typeof m !== 'object' || !('emoji' in m)) return m;
+    changed = true;
+    const {emoji, ...rest} = m as Member & {emoji?: unknown};
+    if (rest.proxy || typeof emoji !== 'string' || !emoji) return rest;
+    return {...rest, proxy: emoji};
+  });
+  return changed ? out : members;
+};
+
+export const migrateMemberProxyRaw = (raw: string): string => {
+  let list: unknown;
+  try {
+    list = JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+  if (!Array.isArray(list)) return raw;
+  const next = migrateMemberProxy(list as Member[]);
+  return next === list ? raw : JSON.stringify(next);
+};
 
 const DEFAULT_CUSTOM_FRONT_KEYS = ['chatty', 'nonVerbal', 'iwc', 'dni', 'blurry', 'blendy', 'rapidSwitching', 'foggy', 'grounded', 'dissociated', 'anxious', 'depressed', 'cheerful', 'happy', 'sad', 'crisis', 'melancholy', 'stimming', 'stressed', 'working', 'traveling', 'sleeping', 'hyperfocus'];
 

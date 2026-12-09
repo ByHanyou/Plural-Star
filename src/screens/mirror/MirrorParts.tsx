@@ -8,6 +8,7 @@ import {useTheme} from '../../themeContext';
 import {JournalEntry, WhiteboardStroke, clamp, fmtTime, fmtClockHHMM, getInitials} from '../../utils';
 import {MirrorAppointment, MirrorMember, MirrorReminder} from '../../network/types';
 import {strokeAttrs, strokesViewBox, viewBoxAttr} from '../../whiteboard/geometry';
+import {entryLocked} from '../../utils/locks';
 
 export const MirrorNothing = () => {
   const T = useTheme();
@@ -55,12 +56,14 @@ export const MirrorJournalRow = ({item, onPress}: {item: JournalEntry; onPress: 
   return (
     <TouchableOpacity
       onPress={onPress}
+      disabled={!!item.locked}
       activeOpacity={0.7}
       accessibilityRole="button"
-      accessibilityLabel={[item.title || t('common.untitled'), item.pinned ? t('noteboard.pinned') : null, item.password ? t('journal.locked') : null, fmtTime(item.timestamp)].filter(Boolean).join(', ')}
+      accessibilityState={{disabled: !!item.locked}}
+      accessibilityLabel={[item.title || t('common.untitled'), item.pinned ? t('noteboard.pinned') : null, entryLocked(item) ? t('journal.locked') : null, fmtTime(item.timestamp)].filter(Boolean).join(', ')}
       style={{paddingVertical: 10, borderTopWidth: 1, borderTopColor: T.border}}>
       <Text style={{fontSize: fs(14), fontWeight: '600', color: T.text}} numberOfLines={1}>
-        {item.pinned ? '📌 ' : ''}{item.password ? '🔒 ' : ''}{item.title || t('common.untitled')}
+        {item.pinned ? '📌 ' : ''}{entryLocked(item) ? '🔒 ' : ''}{item.title || t('common.untitled')}
       </Text>
       <Text style={{fontSize: fs(11), color: T.dim, marginTop: 2}}>{fmtTime(item.timestamp)}</Text>
       {tags.length > 0 && (

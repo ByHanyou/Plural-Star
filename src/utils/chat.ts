@@ -52,6 +52,26 @@ export const toggleReaction = (msg: ChatMessage, emoji: string, memberId: string
   return {...msg, reactions};
 };
 
+export const RECENT_CHATTER_LIMIT = 6;
+
+export const latestPostTimes = (messages: Iterable<ChatMessage>, into: Map<string, number> = new Map()): Map<string, number> => {
+  for (const m of messages) {
+    const id = m?.authorId;
+    if (!id) continue;
+    const at = Number(m.timestamp) || 0;
+    const seen = into.get(id);
+    if (seen === undefined || at > seen) into.set(id, at);
+  }
+  return into;
+};
+
+export const recentChatterIds = (latest: ReadonlyMap<string, number>, eligible: ReadonlySet<string>, skip: ReadonlySet<string>, limit: number = RECENT_CHATTER_LIMIT): string[] =>
+  [...latest]
+    .filter(([id]) => eligible.has(id) && !skip.has(id))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([id]) => id);
+
 export const DEFAULT_CHANNELS: {name: string; key: string}[] = [
   {name: 'General', key: 'chat.defaultGeneral'},
   {name: 'Venting', key: 'chat.defaultVenting'},

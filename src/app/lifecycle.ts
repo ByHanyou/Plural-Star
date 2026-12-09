@@ -1,9 +1,10 @@
-import {useEffect, useMemo, useRef} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Alert, AppState, BackHandler, Platform} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {TFunction} from 'i18next';
 import {config, loadConfigOverrides} from '../config';
 import {log, logError} from '../utils/log';
-import {requestPermissions} from '../utils/permissions';
+import {requestPermissions, permissionsIdle} from '../utils/permissions';
 import {NetworkManager} from '../network/NetworkManager';
 import {singletShareFront} from '../network/frontShare';
 import {CloudServices, bootCloudServices} from '../cloud/cloudPlatform';
@@ -14,6 +15,7 @@ import {goTab, currentTab} from './navigation';
 import type {Startup} from './startup/loadAll';
 
 const SYNC_RELOAD_DELAY_MS = 400;
+const FAREWELL_SEEN_KEY = 'ps.farewellSeen';
 
 const configReady = loadConfigOverrides();
 
@@ -117,6 +119,34 @@ export const usePermissionsOnce = (loaded: boolean, firstRun: boolean): void => 
     });
     return () => sub.remove();
   }, [loaded, firstRun]);
+};
+
+export const useFarewellOnce = (ready: boolean): {visible: boolean; close: (hide: boolean) => void} => {
+  const checkedRef = useRef(false);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!ready || checkedRef.current) return;
+    const check = (): void => {
+      checkedRef.current = true;
+      AsyncStorage.getItem(FAREWELL_SEEN_KEY).then(async seen => { if (seen) return; await permissionsIdle(); setVisible(true); }).catch(e => logError('farewell', e));
+    };
+    if (AppState.currentState === 'active') {
+      check();
+      return;
+    }
+    const sub = AppState.addEventListener('change', s => {
+      if (s === 'active' && !checkedRef.current) {
+        check();
+        sub.remove();
+      }
+    });
+    return () => sub.remove();
+  }, [ready]);
+  const close = useCallback((hide: boolean): void => {
+    setVisible(false);
+    if (hide) AsyncStorage.setItem(FAREWELL_SEEN_KEY, '1').catch(e => logError('farewell', e));
+  }, []);
+  return {visible, close};
 };
 
 export const useLastLocation = (): void => {

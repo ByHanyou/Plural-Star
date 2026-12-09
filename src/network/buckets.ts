@@ -2,6 +2,7 @@ import type {TFunction} from 'i18next';
 import {CustomFieldDef, JournalEntry, Member, MemberGroup, Relationship, RelationshipTypeDef, allRelationshipTypes, fmtTime, isCustomFrontMember, isFacetMember, isRosterMember, memberMatchesSearch, relTypeLabel, toggleId, uid} from '../utils';
 import type {PrivacyBucket, PrivacyScope, PrivacyScopeMode} from './types';
 import {effectiveScope} from './frontShare';
+import {entryLocked} from '../utils/locks';
 
 export type BucketFeature = 'front' | 'members' | 'groups' | 'journal' | 'history' | 'customFields' | 'medical' | 'connections' | 'systemProfile' | 'whiteboard' | 'planner' | 'facets' | 'customFronts';
 
@@ -131,7 +132,7 @@ export const bucketPickItems = (f: BucketFeature, src: BucketPickSource, search:
     case 'journal':
       return src.journal
         .filter(e => matches(e.title || ''))
-        .map(e => ({id: e.id, name: `${e.password ? '🔒 ' : ''}${e.title || fmtTime(e.timestamp)}`}));
+        .map(e => ({id: e.id, name: `${entryLocked(e) ? '🔒 ' : ''}${e.title || fmtTime(e.timestamp)}`}));
     case 'customFields':
       return [...src.fieldDefs]
         .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
@@ -143,7 +144,7 @@ export const bucketPickItems = (f: BucketFeature, src: BucketPickSource, search:
         .filter(r => !isPrivateId(r.fromId) && !isPrivateId(r.toId))
         .map(r => {
           const rt = types.find(x => x.id === r.typeId);
-          return {id: r.id, name: `${memberName(r.fromId)} ${rt?.directional ? '→' : '↔'} ${memberName(r.toId)}${rt ? `  ·  ${relTypeLabel(rt, t)}` : ''}`};
+          return {id: r.id, name: `${memberName(r.fromId)} ${rt?.directional ? '→' : '↔︎'}${memberName(r.toId)}${rt ? `  ·  ${relTypeLabel(rt, t)}` : ''}`};
         })
         .filter(x => matches(x.name));
     }

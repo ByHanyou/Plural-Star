@@ -66,6 +66,6 @@ export const rosterOf = (raw: string | undefined): string[] | null => {
   const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
   return list
     .filter((m): m is Member => !!m && typeof m === 'object' && isRosterMember(m as Member))
-    .map(m => JSON.stringify([text(m.name), text(m.emoji), text(m.avatar) !== '', text(m.banner) !== '']))
+    .map(m => JSON.stringify([text(m.name), text(m.proxy ?? (m as Member & {emoji?: unknown}).emoji), text(m.avatar) !== '', text(m.banner) !== '']))
     .sort();
 };

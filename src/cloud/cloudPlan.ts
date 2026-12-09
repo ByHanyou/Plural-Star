@@ -13,7 +13,6 @@ export interface SyncPlanInput {
   removedAtStart: Record<string, number>;
   forceUpload: Set<string>;
   reupload: boolean;
-  includeKey(key: string): boolean;
 }
 
 export interface SyncPlan {
@@ -23,7 +22,7 @@ export interface SyncPlan {
   merged: Map<string, ManifestEntry>;
 }
 
-export const planSync = ({localHashes, known: K, remote: R, missing, removedAtStart, forceUpload, reupload, includeKey}: SyncPlanInput): SyncPlan => {
+export const planSync = ({localHashes, known: K, remote: R, missing, removedAtStart, forceUpload, reupload}: SyncPlanInput): SyncPlan => {
   const toUpload: string[] = [];
   const toPull: ManifestEntry[] = [];
   const toRemoveLocal: string[] = [];
@@ -62,7 +61,6 @@ export const planSync = ({localHashes, known: K, remote: R, missing, removedAtSt
   }
   for (const [path, e] of R) {
     if (path in localHashes) continue;
-    if (!includeKey(path)) continue;
     if (missing.has(path)) {
       toPull.push(e);
       continue;

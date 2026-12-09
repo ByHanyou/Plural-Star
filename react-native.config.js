@@ -1,7 +1,7 @@
 module.exports = {
   project: {
     android: {
-      packageName: 'com.pluralspace.app',
+      packageName: 'com.pluralstar.app',
       sourceDir: './android',
     },
   },

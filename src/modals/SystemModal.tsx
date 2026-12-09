@@ -6,7 +6,7 @@ import {Sheet} from '../components/Sheet';
 import {FONT_OPTIONS, fontScale} from '../theme';
 import type {CustomPalette, FontChoice} from '../theme';
 import {useTheme} from '../themeContext';
-import {SystemInfo, AppSettings, TextScale, TEXT_SCALE_OPTIONS, fontChoiceOf} from '../utils';
+import {SystemInfo, AppSettings, DateOrderSetting, DATE_ORDER_OPTIONS, TextScale, TEXT_SCALE_OPTIONS, fontChoiceOf} from '../utils';
 import {SUPPORTED_LANGUAGES} from '../i18n/i18n';
 import type {SupportedLanguage} from '../i18n/i18n';
 import {Btn, Field, PasswordSection, SectionHead, ToggleRow, sectionLabel} from '../components/controls';
@@ -15,6 +15,8 @@ import {PaletteSection} from './system/PaletteSection';
 import {DevSettings} from '../components/DevSettings';
 import {reportSaveError} from '../utils/saveError';
 import {TERMINOLOGY_FIELDS, TIER_NAME_FIELDS} from '../i18n/terminology';
+import {nextSecretHash} from '../utils/secrets';
+import {secretSet} from '../utils/locks';
 
 interface SettingsDraft {
   journalPw: string;
@@ -24,6 +26,7 @@ interface SettingsDraft {
   locs: string[];
   moods: string[];
   lang: SupportedLanguage;
+  dateOrder: DateOrderSetting;
   notifEnabled: boolean;
   persistFront: boolean;
   frontCheckInterval: number;
@@ -41,13 +44,14 @@ interface SettingsDraft {
 }
 
 const draftFrom = (system: SystemInfo, settings: AppSettings): SettingsDraft => ({
-  journalPw: system.journalPassword || '',
-  showJournalPw: !!system.journalPassword,
+  journalPw: '',
+  showJournalPw: secretSet(system.journalPasswordHash, system.journalPassword),
   sysName: system.name || '',
   sysDesc: system.description || '',
   locs: settings.locations || [],
   moods: settings.customMoods || [],
   lang: settings.language || 'en',
+  dateOrder: settings.dateOrder || 'auto',
   notifEnabled: settings.notificationsEnabled ?? true,
   persistFront: settings.persistentFrontNotif !== false,
   frontCheckInterval: settings.frontCheckInterval || 0,
@@ -55,8 +59,8 @@ const draftFrom = (system: SystemInfo, settings: AppSettings): SettingsDraft => 
   noteboardNotifs: settings.noteboardNotifications ?? false,
   termMap: settings.terminology || {},
   tierMap: settings.tierNames || {},
-  appLockPw: settings.appLockPassword || '',
-  showAppLockPw: !!settings.appLockPassword,
+  appLockPw: '',
+  showAppLockPw: secretSet(settings.appLockHash, settings.appLockPassword),
   filesEnabled: settings.filesEnabled ?? true,
   gpsEnabled: !!settings.gpsEnabled,
   singletMode: settings.accountMode === 'singlet',
@@ -89,8 +93,10 @@ export const SystemModal = ({visible, system, settings, palettes, activePaletteI
 
   const save = async () => {
     try {
-      await onSave({...system, ...(d.singletMode ? {name: d.sysName, description: d.sysDesc} : {}), journalPassword: d.showJournalPw && d.journalPw ? d.journalPw : undefined});
-      await onSaveSettings({...settings, accountMode: d.singletMode ? 'singlet' : 'system', locations: d.locs, customMoods: d.moods, language: d.lang, notificationsEnabled: d.notifEnabled, persistentFrontNotif: d.persistFront, filesEnabled: d.filesEnabled, gpsEnabled: d.gpsEnabled, textScale: d.textScale, fontChoice: d.fontChoice, useDyslexicFont: d.fontChoice === 'opendyslexic', frontCheckInterval: d.frontCheckInterval, notificationRefreshMinutes: d.notifRefreshMins, noteboardNotifications: d.noteboardNotifs, terminology: d.termMap, tierNames: d.tierMap, appLockPassword: d.showAppLockPw && d.appLockPw ? d.appLockPw : undefined});
+      const journalPasswordHash = await nextSecretHash(d.showJournalPw, d.journalPw, system.journalPasswordHash, system.journalPassword);
+      const appLockHash = await nextSecretHash(d.showAppLockPw, d.appLockPw, settings.appLockHash, settings.appLockPassword);
+      await onSave({...system, ...(d.singletMode ? {name: d.sysName, description: d.sysDesc} : {}), journalPassword: undefined, journalPasswordHash});
+      await onSaveSettings({...settings, accountMode: d.singletMode ? 'singlet' : 'system', locations: d.locs, customMoods: d.moods, language: d.lang, dateOrder: d.dateOrder, notificationsEnabled: d.notifEnabled, persistentFrontNotif: d.persistFront, filesEnabled: d.filesEnabled, gpsEnabled: d.gpsEnabled, textScale: d.textScale, fontChoice: d.fontChoice, useDyslexicFont: d.fontChoice === 'opendyslexic', frontCheckInterval: d.frontCheckInterval, notificationRefreshMinutes: d.notifRefreshMins, noteboardNotifications: d.noteboardNotifs, terminology: d.termMap, tierNames: d.tierMap, appLockPassword: undefined, appLockHash});
       onClose();
     } catch (e) {
       reportSaveError(e);
@@ -113,10 +119,12 @@ export const SystemModal = ({visible, system, settings, palettes, activePaletteI
 
       <PasswordSection label={t('modal.globalJournalPassword')} on={d.showJournalPw} setOn={on => setD(x => ({...x, showJournalPw: on, journalPw: on ? x.journalPw : ''}))}
         value={d.journalPw} onChange={v => put('journalPw', v)} placeholder={t('modal.lockJournal')}
-        addLabel={t('modal.addJournalPassword')} removeLabel={t('modal.removeJournalPassword')} style={sectionBox} />
+        addLabel={t('modal.addJournalPassword')} removeLabel={t('modal.removeJournalPassword')} style={sectionBox}
+        isSet={secretSet(system.journalPasswordHash, system.journalPassword)} />
       <PasswordSection label={t('modal.appLockPassword')} on={d.showAppLockPw} setOn={on => setD(x => ({...x, showAppLockPw: on, appLockPw: on ? x.appLockPw : ''}))}
         value={d.appLockPw} onChange={v => put('appLockPw', v)} placeholder={t('modal.appLockPasswordPlaceholder')}
-        addLabel={t('modal.addAppLockPassword')} removeLabel={t('modal.removeAppLockPassword')} desc={t('modal.appLockPasswordDesc')} style={sectionBox} />
+        addLabel={t('modal.addAppLockPassword')} removeLabel={t('modal.removeAppLockPassword')} desc={t('modal.appLockPasswordDesc')} style={sectionBox}
+        isSet={secretSet(settings.appLockHash, settings.appLockPassword)} />
       <ToggleRow label={t('modal.gpsLocation')} desc={t('modal.gpsDesc')} value={d.gpsEnabled} onToggle={() => put('gpsEnabled', !d.gpsEnabled)} style={sectionBox} />
       <ToggleRow label={t('modal.fileAccess')} desc={t('modal.fileAccessDesc')} value={d.filesEnabled} onToggle={() => put('filesEnabled', !d.filesEnabled)} style={sectionBox} />
       <View style={sectionBox}>
@@ -186,6 +194,10 @@ export const SystemModal = ({visible, system, settings, palettes, activePaletteI
       <View style={sectionBox}>
         <SectionHead label={t('modal.language')} desc={t('modal.languageDesc')} style={{marginBottom: 8}} />
         <Dropdown label={t('modal.language')} value={d.lang} options={SUPPORTED_LANGUAGES} optionLabel={lang => t(`language.${lang}`)} onPick={lang => put('lang', lang)} />
+        <View style={{marginTop: 12}}>
+          <SectionHead label={t('modal.dateOrder')} style={{marginBottom: 8}} />
+          <Dropdown label={t('modal.dateOrder')} value={d.dateOrder} options={DATE_ORDER_OPTIONS} optionLabel={order => t(`dateOrder.${order}`)} onPick={order => put('dateOrder', order)} />
+        </View>
       </View>
       <View style={sectionBox}>
         <SectionHead label={t('modal.textSize')} desc={t('modal.textSizeDesc')} style={{marginBottom: 8}} />

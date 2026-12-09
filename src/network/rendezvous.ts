@@ -6,19 +6,25 @@ import { Identity, FriendIdentity } from './identity';
 import { peerIdFromEd25519PublicKey } from './peerid';
 import { asRecord } from '../utils';
 
-const NS_PREFIX_FRIEND = 'psf:';
-const NS_PREFIX_SYNC = 'pss:';
+export type RendezvousKind = 'friend' | 'sync';
 
-export const rendezvousNamespace = (code: string, kind: 'friend' | 'sync' = 'friend'): string => {
-  const prefix = kind === 'sync' ? NS_PREFIX_SYNC : NS_PREFIX_FRIEND;
-  const digest = nacl.hash(decodeUTF8(prefix + code.trim().toUpperCase()));
-  return bytesToHex(digest.subarray(0, 32));
-};
+const NS_PREFIX_FRIEND = 'psf2:';
+const NS_PREFIX_SYNC = 'pss2:';
+const KEY_PREFIX_FRIEND = 'psf2-key:';
+const KEY_PREFIX_SYNC = 'pss2-key:';
+
+const codeDigest = (prefix: string, code: string): Uint8Array => nacl.hash(decodeUTF8(prefix + code.trim().toUpperCase()));
+
+export const rendezvousNamespace = (code: string, kind: RendezvousKind = 'friend'): string =>
+  bytesToHex(codeDigest(kind === 'sync' ? NS_PREFIX_SYNC : NS_PREFIX_FRIEND, code).subarray(0, 32));
+
+const recordKey = (code: string, kind: RendezvousKind): Uint8Array =>
+  codeDigest(kind === 'sync' ? KEY_PREFIX_SYNC : KEY_PREFIX_FRIEND, code).subarray(0, nacl.secretbox.keyLength);
 
 const recordSigInput = (peerId: string, edPub: Uint8Array, boxPub: Uint8Array): Uint8Array =>
   concatBytes(decodeUTF8(peerId), edPub, boxPub);
 
-export const makeRendezvousRecord = (id: Identity): string => {
+export const makeRendezvousRecord = (id: Identity, code: string, kind: RendezvousKind): string => {
   const sig = nacl.sign.detached(
     recordSigInput(id.peerId, id.edPublicKey, id.boxPublicKey),
     id.edSecretKey,
@@ -29,13 +35,20 @@ export const makeRendezvousRecord = (id: Identity): string => {
     boxPublicKey: encodeBase64(id.boxPublicKey),
     sig: encodeBase64(sig),
   };
-  return encodeBase64(decodeUTF8(JSON.stringify(record)));
+  const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
+  const sealed = nacl.secretbox(decodeUTF8(JSON.stringify(record)), nonce, recordKey(code, kind));
+  return encodeBase64(concatBytes(nonce, sealed));
 };
 
-export const openRendezvousRecord = (recordBase64: string): FriendIdentity | null => {
+export const openRendezvousRecord = (sealedBase64: string, code: string, kind: RendezvousKind): FriendIdentity | null => {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(encodeUTF8(decodeBase64(recordBase64)));
+    const raw = decodeBase64(sealedBase64);
+    const nonceLength = nacl.secretbox.nonceLength;
+    if (raw.length <= nonceLength + nacl.secretbox.overheadLength) return null;
+    const opened = nacl.secretbox.open(raw.subarray(nonceLength), raw.subarray(0, nonceLength), recordKey(code, kind));
+    if (!opened) return null;
+    parsed = JSON.parse(encodeUTF8(opened));
   } catch {
     return null;
   }

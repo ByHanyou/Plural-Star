@@ -18,7 +18,7 @@ DerivedData
 *.ipa
 *.xcuserstate
 **/.xcode.env.local
-ios/PluralSpace.xcodeproj/project.xcworkspace/
+ios/PluralStar.xcodeproj/project.xcworkspace/
 
 *.p8
 *.p12

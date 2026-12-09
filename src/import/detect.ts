@@ -56,8 +56,7 @@ export const isNativeBackup = (o: unknown): o is ExportPayload => {
     && (app.includes('PluralSpace') || app.includes('Plural Space') || app.includes('PluralStar') || app.includes('Plural Star'));
 };
 
-export const findOurcanaJsonEntry = (files: Record<string, Uint8Array>): string | undefined => {
-  const names = Object.keys(files);
+export const findOurcanaJsonEntry = (names: readonly string[]): string | undefined => {
   return names.find(n => /(^|\/)ourcana[^/]*\.json$/i.test(n))
     || names.find(n => !n.includes('/') && n.toLowerCase().endsWith('.json'))
     || names.find(n => n.toLowerCase().endsWith('.json') && !n.toLowerCase().endsWith('index.json'));

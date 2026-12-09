@@ -20,6 +20,7 @@ import {pickerPool} from '../picker/memberPicker';
 import {sectionLabel} from '../components/controls';
 import {FrontHistoryRow, MemberEvent, MemberSummary, TierDetails, eventDetails, frontHistoryRows, hasEntry, memberEvents, mergedFrontSessions, sessionsTotalMs, summarizeMemberEvents} from '../history/memberHistory';
 import {FrontHistoryEntryRow, MemberEventRow, MemberSummaryCards} from './history/HistoryRows';
+import {secretSet} from '../utils/locks';
 
 type SubTab = 'front' | 'member' | 'timeline';
 
@@ -40,7 +41,7 @@ export const HistoryScreen = ({singlet = false, selfId, readOnly = false, histor
   const storeHistory = useAppStore(s => s.history);
   const storeJournal = useAppStore(s => s.journal);
   const storeMembers = useAppStore(s => s.members);
-  const systemJournalPassword = useAppStore(s => s.system.journalPassword);
+  const journalLockOn = useAppStore(s => secretSet(s.system.journalPasswordHash, s.system.journalPassword));
   const history = historyOverride ?? storeHistory;
   const journal = journalOverride ?? storeJournal;
   const members = membersOverride ?? storeMembers;
@@ -127,7 +128,7 @@ export const HistoryScreen = ({singlet = false, selfId, readOnly = false, histor
     const color = !hasEntry(event) ? T.info : event.type === 'front' ? tierAccent(T, event.tier || 'primary') : T.dim;
     return (
       <MemberEventRow event={event} isLast={index === allMemberEvents.length - 1} label={label} details={details} color={color}
-        journalLocked={!!systemJournalPassword} />
+        journalLocked={journalLockOn} />
     );
   };
 

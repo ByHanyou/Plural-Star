@@ -18,7 +18,7 @@ const NOTIF_COLOR = '#DAA520';
 export const ANDROID_BASE = {
   smallIcon: 'ic_stat_notification',
   visibility: AndroidVisibility.PUBLIC,
-  pressAction: {id: 'default'},
+  pressAction: {id: 'default', launchActivity: 'com.pluralstar.app.MainActivity'},
   color: NOTIF_COLOR,
 };
 

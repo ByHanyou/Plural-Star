@@ -6,7 +6,7 @@ import {Member, MemberGroup, JournalEntry, CustomFieldDef, CustomFieldValue, asR
 import {store, KEYS} from '../storage';
 import {safePick, isPickerCancel, getPickedFilePath} from '../utils/safePicker';
 import {readFileBytes} from '../utils/fileBytes';
-import {convertAmpersandFronts, normHex, mergeForeignMember, finalizeMemberReplace, claimGroup, getStoredList, getStoredMembers, msOf, journalSig, localIds} from './convert';
+import {convertAmpersandFronts, normHex, mergeForeignMember, finalizeMemberReplace, claimGroup, getStoredList, getStoredMembers, msOf, pxTime, journalSig, localIds, ampImageUri, ampersandJournalBody} from './convert';
 import {confirmImport} from './confirm';
 import {encodeBase64, encodeUTF8} from '../network/bytes';
 import {saveAvatar, saveBannerFromBase64} from '../utils/mediaUtils';
@@ -14,7 +14,7 @@ import {parallelMap} from '../utils/concurrency';
 import {log, logError} from '../utils/log';
 import {applyImportedHistory} from './restoreCommon';
 import {asArray} from './formats';
-import type {AmSystem, AmMember, AmFront, AmField, AmTag, AmPost, AmBoardMessage, AmPollEntry, AmPollVote, AmAppConfig, AmExportJson} from './formats';
+import type {AmSystem, AmMember, AmFront, AmField, AmTag, AmPost, AmBoardMessage, AmPollEntry, AmPollVote, AmAppConfig, AmExportJson, AmNote} from './formats';
 import type {ExtImportCtx, AmpersandPreview} from './preview';
 import {isAmparBytes, amparTables} from './ampar';
 import {isAmpersandJson} from './detect';
@@ -41,6 +41,7 @@ const amparToPreview = async (bytes: Uint8Array, fallbackSystemName: string): Pr
     tags: asArray<AmTag>(byTable.tags),
     journalPosts: asArray<AmPost>(byTable.journalPosts),
     boardMessages: asArray<AmBoardMessage>(byTable.boardMessages),
+    notes: asArray<AmNote>(byTable.notes),
   };
 };
 
@@ -68,6 +69,7 @@ const ampersandJsonToPreview = (d: AmExportJson, fallbackSystemName: string): Am
     tags: asArray<AmTag>(db.tags),
     journalPosts: asArray<AmPost>(db.journalPosts),
     boardMessages: asArray<AmBoardMessage>(db.boardMessages),
+    notes: asArray<AmNote>(db.notes),
   };
 };
 
@@ -121,6 +123,7 @@ const attachAmparMedia = async (
 const amparJournalEntries = (
   posts: AmPost[],
   board: AmBoardMessage[],
+  notes: AmNote[],
   idMap: ReadonlyMap<string, string>,
   tagNameById: ReadonlyMap<string, string>,
   nameOf: (uuid: unknown) => string,
@@ -132,7 +135,7 @@ const amparJournalEntries = (
   const out: JournalEntry[] = posts.map(p => ({
     id: uid(),
     title: String(p?.title || '').trim(),
-    body: String(p?.body || ''),
+    body: ampersandJournalBody(p),
     authorIds: authorIds(p?.members ?? p?.member),
     hashtags: asArray(p?.tags).flatMap(tid => tagNameById.get(String(tid)) || []),
     timestamp: msOf(p?.date),
@@ -161,6 +164,16 @@ const amparJournalEntries = (
       hashtags: [],
       timestamp: msOf(b?.date),
       pinned: !!b?.isPinned,
+    });
+  });
+  notes.forEach(n => {
+    out.push({
+      id: uid(),
+      title: String(n?.title || '').trim(),
+      body: String(n?.content || ''),
+      authorIds: [],
+      hashtags: [],
+      timestamp: pxTime(n?.date ?? n?.dateCreated) || Date.now(),
     });
   });
   return out.filter(e => e.title || e.body).sort((a, b) => b.timestamp - a.timestamp);
@@ -225,7 +238,14 @@ export const handleAmpersandConfirm = (ctx: AmpersandCtx) => {
       const idMap = new Map<string, string>();
 
       if (extSel.system && extPreview.system?.name) {
-        await store.set(KEYS.system, {...system, name: String(extPreview.system.name) || system.name});
+        const image = ampImageUri(extPreview.system.image);
+        const avatar = image?.startsWith('data:') ? await saveAvatar('system-avatar', image).catch(e => { logError('import', e); return null; }) : null;
+        await store.set(KEYS.system, {
+          ...system,
+          name: String(extPreview.system.name) || system.name,
+          description: String(extPreview.system.description || '') || system.description,
+          ...(avatar ? {avatar} : {}),
+        });
       }
 
       const fieldIdMap = new Map<string, string>();
@@ -263,10 +283,18 @@ export const handleAmpersandConfirm = (ctx: AmpersandCtx) => {
         const existingGroups = await getStoredList<MemberGroup>(KEYS.groups);
         const newGroups: MemberGroup[] = [];
         const claim = (name: string, sourceId: string, color?: string): string => claimGroup(existingGroups, newGroups, name.trim(), {sourceId, ...(color ? {color: normHex(color)} : {})});
+        let parentsChanged = false;
         if (amSystems.length > 1) {
           amSystems.forEach((sy, i) => {
             const sName = (sy?.name && String(sy.name).trim()) || t('share.systemN', {n: i + 1});
             if (sy?.uuid != null) sysGroupMap.set(String(sy.uuid), claim(sName, 'amp:sys:' + String(sy?.uuid || i)));
+          });
+          amSystems.forEach(sy => {
+            const child = sy?.uuid != null ? sysGroupMap.get(String(sy.uuid)) : undefined;
+            const parent = sy?.parent != null ? sysGroupMap.get(String(sy.parent)) : undefined;
+            if (!child || !parent || child === parent) return;
+            const g = [...existingGroups, ...newGroups].find(x => x.id === child);
+            if (g && g.parentId !== parent) { g.parentId = parent; parentsChanged = true; }
           });
         }
         const usedTags = new Set<string>();
@@ -278,7 +306,7 @@ export const handleAmpersandConfirm = (ctx: AmpersandCtx) => {
           if (tg?.type != null && String(tg.type) !== 'member') return;
           tagGroupMap.set(tid, claim(name, 'amp:tag:' + tid, tg?.color));
         });
-        if (newGroups.length > 0) await store.set(KEYS.groups, [...existingGroups, ...newGroups]);
+        if (newGroups.length > 0 || parentsChanged) await store.set(KEYS.groups, [...existingGroups, ...newGroups]);
       }
 
       if (extSel.members) {
@@ -302,6 +330,7 @@ export const handleAmpersandConfirm = (ctx: AmpersandCtx) => {
             name: (a.name && String(a.name).trim()) || t('share.unnamedMember'),
             pronouns: String(a.pronouns || ''), role: String(a.role || ''), color: normHex(a.color),
             description: String(a.description || ''), archived: !!a.isArchived, isCustomFront: !!(a.isCustomFront || a.isDissociativeState),
+            ...(pxTime(a.dateCreated) ? {createdAt: pxTime(a.dateCreated)} : {}),
             customFields: cf,
             groupIds: [
               ...(a.system != null ? localIds(sysGroupMap, [a.system]) : []),
@@ -324,10 +353,11 @@ export const handleAmpersandConfirm = (ctx: AmpersandCtx) => {
       if (extSel.journal !== false) {
         const posts = extPreview.journalPosts;
         const board = extPreview.boardMessages;
-        if (posts.length > 0 || board.length > 0) {
+        const notes = extPreview.notes;
+        if (posts.length > 0 || board.length > 0 || notes.length > 0) {
           const nameByUuid = new Map(amMembers.map(a => [String(a?.uuid), String(a?.name || '').trim()]));
           const nameOf = (u: unknown) => nameByUuid.get(String(u)) || '';
-          const entries = amparJournalEntries(posts, board, idMap, tagNameById, nameOf);
+          const entries = amparJournalEntries(posts, board, notes, idMap, tagNameById, nameOf);
           if (entries.length > 0) {
             const existing = await getStoredList<JournalEntry>(KEYS.journal);
             const seen = new Set(existing.map(journalSig));

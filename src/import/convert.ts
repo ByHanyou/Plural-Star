@@ -1,8 +1,9 @@
-import {Member, MemberGroup, HistoryEntry, CustomFieldType, asRecord, blankMember, pushTo, uid} from '../utils';
+import {Member, MemberGroup, HistoryEntry, CustomFieldType, asRecord, blankMember, pushTo, truncateRunes, uid} from '../utils';
 import {importNameKey} from './importNames';
 import {store, KEYS} from '../storage';
 import {asArray} from './formats';
-import type {SpSwitchDoc, SpSwitchContent, AmFront, OuFront, PxFront, PkSwitch, PsFront, PsExport, PsMember, PsFieldDef, PsGroup, PsJournalEntry, PsChannel, PsRelationship, PsRelationshipType, OpRoot, OpSystem, OpAsset, OpTerm, OpAssignment, OpField, OpFieldValue, OpGroupMembership, OpMember, OpPeriod, OpChatMessage, OpGroup, OpNote, OpConversation} from './formats';
+import {encodeBase64} from '../network/bytes';
+import type {SpSwitchDoc, SpSwitchContent, AmFront, AmPost, OuFront, PxFront, PkSwitch, PsFront, PsExport, PsMember, PsFieldDef, PsGroup, PsJournalEntry, PsChannel, PsRelationship, PsRelationshipType, PsMood, PsNoteboardPost, OpRoot, OpSystem, OpAsset, OpTerm, OpAssignment, OpField, OpFieldValue, OpGroupMembership, OpMember, OpPeriod, OpChatMessage, OpGroup, OpNote, OpConversation, OpBoardPost} from './formats';
 
 export const msOf = (v: unknown): number => (typeof v === 'number' ? v : (v ? new Date(String(v)).getTime() || 0 : 0));
 
@@ -79,6 +80,25 @@ export const convertSPSwitches = (switches: SpSwitchDoc[], idMap: ReadonlyMap<st
   return built;
 };
 
+const AMP_MIME: Record<string, string> = {jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', png: 'image/png'};
+
+export const ampImageUri = (v: unknown): string | undefined => {
+  if (typeof v === 'string') return /^data:image\//i.test(v) || /^https?:\/\//i.test(v) ? v : undefined;
+  const rec = asRecord(v);
+  const raw = rec?.value;
+  const bytes = raw instanceof Uint8Array ? raw : Array.isArray(raw) ? Uint8Array.from(raw as number[]) : null;
+  if (!bytes || bytes.length === 0) return undefined;
+  const ext = (String(asRecord(rec?._meta)?.name || '').split('.').pop() || '').toLowerCase();
+  return `data:${AMP_MIME[ext] || 'image/png'};base64,${encodeBase64(bytes)}`;
+};
+
+export const ampersandJournalBody = (p: AmPost): string => {
+  const warning = String(p?.contentWarning || '').trim();
+  const subtitle = String(p?.subtitle || '').trim();
+  const cover = ampImageUri(p?.cover);
+  return [warning ? `⚠️ ${warning}` : '', subtitle ? `*${subtitle}*` : '', cover ? `![](${cover})` : '', String(p?.body || '')].filter(Boolean).join('\n\n');
+};
+
 type AmEntry = {mid: string; main: boolean; startTime: number; endTime: number | null; note: string};
 
 export const convertAmpersandFronts = (entries: AmFront[], idMap: ReadonlyMap<string, string>): HistoryEntry[] => {
@@ -87,7 +107,7 @@ export const convertAmpersandFronts = (entries: AmFront[], idMap: ReadonlyMap<st
     main: f?.isMainFronter !== false,
     startTime: msOf(f?.startTime),
     endTime: f?.endTime != null ? (msOf(f.endTime) || null) : null,
-    note: String(f?.comment ?? f?.summary ?? '').trim(),
+    note: [String(f?.customStatus ?? '').trim(), String(f?.comment ?? f?.summary ?? '').trim()].filter(Boolean).join(' | '),
   })).filter(e => e.mid && e.startTime > 0);
   const built: HistoryEntry[] = [];
   sweepSegments(parsed, (active, starting, from, to) => {
@@ -205,6 +225,17 @@ export const convertPKSwitches = (switches: PkSwitch[], idMap: ReadonlyMap<strin
   }).filter(h => h.memberIds.length > 0);
 };
 
+const PK_HIDDEN_YEAR = /^0004-(\d{2})-(\d{2})$/;
+
+export const pkBirthdayType = (values: unknown[]): CustomFieldType =>
+  values.length > 0 && values.every(v => PK_HIDDEN_YEAR.test(String(v).trim())) ? 'monthDay' : 'date';
+
+export const pkBirthdayValue = (raw: unknown, type: CustomFieldType): string => {
+  const s = String(raw ?? '').trim();
+  const hidden = PK_HIDDEN_YEAR.exec(s);
+  return type === 'monthDay' && hidden ? `${hidden[1]}-${hidden[2]}` : s;
+};
+
 export const normHex = (c: unknown): string => {
   const s = String(c || '').trim().replace(/^#/, '');
   const full = /^[0-9a-f]{3}$/i.test(s) ? s.split('').map(ch => ch + ch).join('') : s.slice(0, 6);
@@ -289,8 +320,131 @@ export const mergeMediaIntoMembers = <K extends 'avatar' | 'banner'>(list: Membe
 
 export const isOpenPluralSystem = (o: unknown): o is OpRoot => {
   const r = asRecord(o);
-  return !!r && typeof r.openplural_version === 'string'
+  return !!r && (typeof r.openplural_version === 'string' || typeof r.pluralport_version === 'string')
     && Array.isArray(r.members) && Array.isArray(r.front_periods);
+};
+
+const sortKey = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : Number.MAX_SAFE_INTEGER);
+
+const proxyTagsOf = (v: unknown): {prefix: string | null; suffix: string | null}[] | undefined => {
+  const tags = asArray<unknown>(v).flatMap(item => {
+    const t = asRecord(item);
+    const prefix = typeof t?.prefix === 'string' && t.prefix ? t.prefix : null;
+    const suffix = typeof t?.suffix === 'string' && t.suffix ? t.suffix : null;
+    return prefix || suffix ? [{prefix, suffix}] : [];
+  });
+  return tags.length > 0 ? tags : undefined;
+};
+
+const inlineMarkdown = (html: unknown): string => String(html ?? '')
+  .replace(/<br\s*\/?>/gi, '\n')
+  .replace(/<img\s[^>]*src=["']([^"']+)["'][^>]*>/gi, '![]($1)')
+  .replace(/<a\s[^>]*href=["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m: string, href: string, label: string) => (label.trim() ? `[${label}](${href})` : href))
+  .replace(/<(b|strong)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi, '**$2**')
+  .replace(/<(i|em)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi, '*$2*')
+  .replace(/<(s|del|strike)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/gi, '~~$2~~')
+  .replace(/<code(?:\s[^>]*)?>([\s\S]*?)<\/code>/gi, '`$1`')
+  .replace(/<[^>]+>/g, '')
+  .replace(/&nbsp;/gi, ' ')
+  .replace(/&quot;/gi, '"')
+  .replace(/&#0*39;|&apos;/gi, "'")
+  .replace(/&amp;/gi, '&');
+
+const inlineLines = (html: unknown): string[] => inlineMarkdown(html).split('\n').map(l => l.trim()).filter(Boolean);
+
+type RichSide = 'left' | 'right';
+
+const richImage = (data: Record<string, unknown>, side?: RichSide): string[] => {
+  const url = String(asRecord(data.file)?.url ?? data.url ?? '').trim();
+  if (!/^https?:\/\//i.test(url)) return [];
+  const caption = inlineMarkdown(data.caption).replace(/\n/g, ' ').trim();
+  const image = `![${side ? `ps-side:${side}` : ''}](${url})`;
+  if (!caption) return [image];
+  return [image, side ? caption : `*${caption}*`];
+};
+
+const isRichImage = (blocks: unknown[]): boolean =>
+  blocks.length === 1 && ['image', 'simpleImage'].includes(String(asRecord(blocks[0])?.type));
+
+const richListLines = (items: unknown, ordered: boolean): string[] => asArray<unknown>(items).flatMap((item, i) => {
+  const rec = asRecord(item);
+  const text = inlineMarkdown(typeof item === 'string' ? item : rec?.content ?? rec?.text).replace(/\n/g, ' ').trim();
+  return [...(text ? [`${ordered ? `${i + 1}.` : '-'} ${text}`] : []), ...(rec ? richListLines(rec.items, ordered) : [])];
+});
+
+const richColumnLines = (cols: unknown): string[] => {
+  const columns = asArray<unknown>(cols).map(c => asArray<unknown>(asRecord(c)?.blocks)).filter(c => c.length > 0);
+  if (columns.length === 2) {
+    const [first, second] = columns;
+    const imageCol = isRichImage(first) ? first : isRichImage(second) ? second : null;
+    const textCol = imageCol === first ? second : first;
+    if (imageCol && !isRichImage(textCol)) {
+      const image = richImage(asRecord(asRecord(imageCol[0])?.data) || {}, imageCol === first ? 'left' : 'right');
+      if (image.length > 0) return [...image, ...richLines(textCol).filter(l => l.trim())];
+    }
+  }
+  return columns.flatMap((c, i) => {
+    const lines = richLines(c);
+    return lines.length > 0 && i > 0 ? ['', ...lines] : lines;
+  });
+};
+
+const richBlockLines = (type: string, data: Record<string, unknown>): string[] => {
+  switch (type) {
+    case 'paragraph': return inlineLines(data.text);
+    case 'header': {
+      const text = inlineMarkdown(data.text).replace(/\n/g, ' ').trim();
+      const level = Math.min(3, Math.max(1, Number(data.level) || 2));
+      return text ? [`${'#'.repeat(level)} ${text}`] : [];
+    }
+    case 'list': case 'nestedList': case 'nestedlist': return richListLines(data.items, data.style === 'ordered');
+    case 'checklist': return asArray<unknown>(data.items).flatMap(item => {
+      const rec = asRecord(item);
+      const text = inlineMarkdown(rec?.text).replace(/\n/g, ' ').trim();
+      return text ? [`- [${rec?.checked ? 'x' : ' '}] ${text}`] : [];
+    });
+    case 'quote': return [...inlineLines(data.text), ...inlineLines(data.caption)].map(l => `> ${l}`);
+    case 'delimiter': return ['---'];
+    case 'image': case 'simpleImage': return richImage(data);
+    case 'columns': return richColumnLines(data.cols);
+    case 'code': return String(data.code ?? '').split('\n').filter(l => l.trim()).map(l => `\`${l}\``);
+    case 'table': return asArray<unknown>(data.content).map(row => asArray<unknown>(row).map(c => inlineMarkdown(c).replace(/\n/g, ' ').trim()).join(' | ')).filter(l => l.replace(/[|\s]/g, ''));
+    case 'embed': {
+      const url = String(data.source ?? data.embed ?? '').trim();
+      return /^https?:\/\//i.test(url) ? [url] : [];
+    }
+    case 'attaches': {
+      const url = String(asRecord(data.file)?.url ?? '').trim();
+      const title = inlineMarkdown(data.title).trim() || url;
+      return /^https?:\/\//i.test(url) ? [`[${title}](${url})`] : [];
+    }
+    case 'warning': return [...inlineLines(data.title), ...inlineLines(data.message)];
+    default: return inlineLines(data.text);
+  }
+};
+
+const richLines = (blocks: unknown[]): string[] => {
+  const out: string[] = [];
+  for (const raw of blocks) {
+    const block = asRecord(raw);
+    const lines = richBlockLines(String(block?.type ?? ''), asRecord(block?.data) || {});
+    if (lines.length === 0) continue;
+    if (out.length > 0) out.push('');
+    out.push(...lines);
+  }
+  return out;
+};
+
+const richTextToMarkdown = (raw: unknown): string => {
+  let doc: unknown = raw;
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    if (!s.startsWith('{')) return s;
+    try { doc = JSON.parse(s); } catch { return s; }
+  }
+  const blocks = asRecord(doc)?.blocks;
+  if (!Array.isArray(blocks)) return typeof raw === 'string' ? raw.trim() : '';
+  return richLines(blocks).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 };
 
 export const isPluralSpaceExport = (o: unknown): o is PsExport => {
@@ -317,23 +471,34 @@ export const normalizeOpenPlural = (root: unknown, mediaPrefix = ''): PsExport |
   const terms = new Map<string, OpTerm>();
   for (const t of asArray<OpTerm>(root.taxonomy_terms)) if (t && t.id) terms.set(String(t.id), t);
   const rolesByMember = new Map<string, string[]>();
+  const statusByPeriod = new Map<string, string[]>();
   for (const a of asArray<OpAssignment>(root.taxonomy_assignments)) {
-    if (!a || a.subject_type !== 'member') continue;
+    if (!a) continue;
     const term = terms.get(String(a.term_id));
-    if (!term || term.kind !== 'role' || !term.name) continue;
+    if (!term || !term.name) continue;
     const key = String(a.subject_id);
-    pushTo(rolesByMember, key, String(term.name));
+    if (a.subject_type === 'member' && term.kind === 'role') pushTo(rolesByMember, key, String(term.name));
+    else if (a.subject_type === 'front_period' && term.kind === 'status' && term.extensions?.is_default !== true) pushTo(statusByPeriod, key, String(term.name).trim());
   }
 
+  const opFields = asArray<OpField>(root.custom_fields).filter(f => !!f);
   const fieldNames = new Map<string, string>();
-  for (const f of asArray<OpField>(root.custom_fields)) if (f && f.id) fieldNames.set(String(f.id), String(f.name || ''));
+  const richFields = new Set<string>();
+  for (const f of opFields) {
+    if (!f.id) continue;
+    fieldNames.set(String(f.id), String(f.name || ''));
+    if (String(f.field_type) === 'json') richFields.add(String(f.id));
+  }
   const valuesByMember = new Map<string, {field_name: string; value: unknown}[]>();
   for (const v of asArray<OpFieldValue>(root.custom_field_values)) {
     if (!v) continue;
     const owner = String(v.member_id || v.subject_id || '');
-    const name = fieldNames.get(String(v.custom_field_id || v.field_id)) || String(v.field_name || '');
+    const fieldId = String(v.custom_field_id || v.field_id);
+    const name = fieldNames.get(fieldId) || String(v.field_name || '');
     if (!owner || !name) continue;
-    pushTo(valuesByMember, owner, {field_name: name, value: v.value});
+    const value = richFields.has(fieldId) ? richTextToMarkdown(v.value) : v.value;
+    if (value == null || value === '') continue;
+    pushTo(valuesByMember, owner, {field_name: name, value});
   }
 
   const groupsByMember = new Map<string, string[]>();
@@ -360,6 +525,8 @@ export const normalizeOpenPlural = (root: unknown, mediaPrefix = ''): PsExport |
     custom_field_values: valuesByMember.get(String(m?.id)) || [],
     created_at: m?.created_at,
     private: isPrivateOp(m),
+    sort_order: typeof m?.sort_order === 'number' ? m.sort_order : undefined,
+    proxy_tags: proxyTagsOf(m?.proxy_tags),
   }));
 
   const periods = asArray<OpPeriod>(root.front_periods);
@@ -387,7 +554,7 @@ export const normalizeOpenPlural = (root: unknown, mediaPrefix = ''): PsExport |
         type: role === 'co_front' ? 'co_front' : role === 'co_conscious' || role === 'co_con' ? 'co_con' : 'front',
         started_at: p.started_at,
         ended_at: live ? null : p.ended_at,
-        comment: a.note || p.note || '',
+        comment: [...(statusByPeriod.get(String(p.id)) || []), a.note || p.note || ''].filter(Boolean).join(' | '),
         is_live: live,
       });
     }
@@ -401,23 +568,49 @@ export const normalizeOpenPlural = (root: unknown, mediaPrefix = ''): PsExport |
     pushTo(messagesByConv, key, msg);
   }
 
-  const customFields: PsFieldDef[] = asArray<OpField>(root.custom_fields).map(f => ({
-    id: f?.id, name: f?.name, field_type: f?.field_type, is_multiple: false, values: [],
-  }));
+  const customFields: PsFieldDef[] = [...opFields]
+    .sort((a, b) => sortKey(a.sort_order) - sortKey(b.sort_order))
+    .map(f => ({
+      id: f.id, name: f.name, field_type: richFields.has(String(f.id)) ? 'markdown' : f.field_type, is_multiple: false, values: [],
+      supports_markdown: f.supports_markdown === true,
+    }));
   const memberGroups: PsGroup[] = asArray<OpGroup>(root.groups).map(g => ({
     id: g?.id, name: g?.name, color: g?.color, description: g?.description,
+    parent_id: g?.parent_group_id ?? undefined,
+    sort_order: typeof g?.sort_order === 'number' ? g.sort_order : undefined,
   }));
+  const noteMood = (n: OpNote | undefined): string => String(asRecord(asRecord(n?.extensions)?.['pluralspace:mood'])?.label || '').trim();
   const journalEntries: PsJournalEntry[] = asArray<OpNote>(root.notes).map(n => ({
     id: n?.id,
     title: n?.title,
     content: n?.body,
-    created_at: n?.created_at || n?.entry_date,
+    created_at: n?.entry_date || n?.created_at,
     member_id: n?.member_id,
     author_member_ids: Array.isArray(n?.author_member_ids) ? n.author_member_ids : [],
+    hashtags: noteMood(n) ? [`#${noteMood(n)}`] : [],
   }));
+  const noteboards: PsNoteboardPost[] = [];
+  for (const b of asArray<OpBoardPost>(root.boards?.posts)) {
+    const body = String(b?.body ?? '').trim();
+    if (!b || !body) continue;
+    if (b.target_member_id) {
+      noteboards.push({member_id: b.target_member_id, author_member_id: b.author_member_id, content: body, created_at: b.created_at, pinned: b.pinned === true});
+      continue;
+    }
+    journalEntries.push({
+      id: b.id,
+      title: String(b.title ?? '').trim() || truncateRunes(body.split('\n')[0], 60),
+      content: body,
+      created_at: b.created_at,
+      author_member_ids: b.author_member_id ? [b.author_member_id] : [],
+      pinned: b.pinned === true,
+    });
+  }
   const chatChannels: PsChannel[] = asArray<OpConversation>(chat.conversations).map(c => ({
     id: c?.id,
     name: c?.name || c?.title,
+    category: typeof c?.category === 'string' && c.category.trim() ? c.category.trim() : undefined,
+    sort_order: typeof c?.sort_order === 'number' ? c.sort_order : undefined,
     messages: (messagesByConv.get(String(c?.id)) || []).map(m => ({
       id: m?.id, member_id: m?.member_id || m?.author_member_id, content: m?.body ?? m?.content, created_at: m?.created_at,
     })),
@@ -431,6 +624,7 @@ export const normalizeOpenPlural = (root: unknown, mediaPrefix = ''): PsExport |
       color: sys.color,
       avatar_media_path: assetPath(sys.avatar_asset_id),
       banner_media_path: assetPath(sys.banner_asset_id),
+      system_term: String(asRecord(asRecord(sys.extensions)?.terminology)?.system || '').trim() || undefined,
     },
     members,
     fronts,
@@ -441,6 +635,31 @@ export const normalizeOpenPlural = (root: unknown, mediaPrefix = ''): PsExport |
     polls: Array.isArray(root.polls?.polls) ? root.polls.polls : [],
     relationship_types: asArray<PsRelationshipType>(root.relationships?.types),
     relationships: asArray<PsRelationship>(root.relationships?.edges),
+    noteboards,
+    moods: asArray<PsMood>(asRecord(root.extensions)?.['pluralspace:moods']),
+  };
+};
+
+export const mergePluralSpaceExports = (exports: {data: PsExport; name: string}[]): PsExport | null => {
+  const [first, ...rest] = exports;
+  if (!first) return null;
+  if (rest.length === 0) return first.data;
+  const all = exports.map(e => e.data);
+  const flat = <T>(pick: (d: PsExport) => T[] | undefined): T[] => all.flatMap(d => pick(d) || []);
+  return {
+    ...first.data,
+    members: flat(d => d.members),
+    fronts: flat(d => d.fronts),
+    custom_fields: flat(d => d.custom_fields),
+    member_groups: flat(d => d.member_groups),
+    journal_entries: flat(d => d.journal_entries),
+    chat_channels: flat(d => d.chat_channels),
+    polls: flat(d => d.polls),
+    relationship_types: flat(d => d.relationship_types),
+    relationships: flat(d => d.relationships),
+    noteboards: flat(d => d.noteboards),
+    moods: flat(d => d.moods),
+    extra_systems: rest.map(e => ({name: e.name, member_ids: (e.data.members || []).map(m => m.id)})),
   };
 };
 
@@ -470,7 +689,44 @@ const tiersOf = (active: PsEntry[]): {main: string[]; coF: string[]; coC: string
 const sameIds = (a: readonly string[] | undefined, b: readonly string[]): boolean =>
   (a || []).length === b.length && [...(a || [])].sort().join(',') === [...b].sort().join(',');
 
-export const convertPluralSpaceFronts = (fronts: PsFront[], idMap: ReadonlyMap<string, string>): HistoryEntry[] => {
+const applyMoods = (entries: HistoryEntry[], moods: PsMood[], idMap: ReadonlyMap<string, string>): void => {
+  const spans = moods.flatMap(m => {
+    const label = String(m?.mood || '').trim();
+    const start = msOf(m?.started_at);
+    if (!label || !start) return [];
+    const member = m?.member_id != null ? idMap.get(String(m.member_id)) || '' : null;
+    if (member === '') return [];
+    return [{label, start, end: m?.ended_at ? msOf(m.ended_at) || Infinity : Infinity, member}];
+  });
+  if (spans.length === 0) return;
+  const now = Date.now();
+  const best = (from: number, to: number, fits: (member: string | null) => boolean): string | undefined => {
+    let label: string | undefined;
+    let top = 0;
+    for (const s of spans) {
+      if (!fits(s.member)) continue;
+      const overlap = Math.min(to, s.end) - Math.max(from, s.start);
+      if (overlap > top) { top = overlap; label = s.label; }
+    }
+    return label;
+  };
+  for (const e of entries) {
+    const to = e.endTime ?? now;
+    const main = best(e.startTime, to, m => m === null || e.memberIds.includes(m));
+    if (main) e.mood = main;
+    const coFront = e.coFrontIds;
+    const coFrontMood = coFront?.length ? best(e.startTime, to, m => m !== null && coFront.includes(m)) : undefined;
+    if (coFrontMood) e.coFrontMood = coFrontMood;
+    const coCon = e.coConsciousIds;
+    const coConMood = coCon?.length ? best(e.startTime, to, m => m !== null && coCon.includes(m)) : undefined;
+    if (coConMood) e.coConsciousMood = coConMood;
+  }
+};
+
+export const pluralSpaceMoodNames = (moods: PsMood[] | undefined): string[] =>
+  [...new Set(asArray<PsMood>(moods).map(m => String(m?.mood || '').trim()).filter(Boolean))];
+
+export const convertPluralSpaceFronts = (fronts: PsFront[], idMap: ReadonlyMap<string, string>, moods: PsMood[] = []): HistoryEntry[] => {
   const parsed: PsEntry[] = fronts.map(f => {
     const mid = idMap.get(String(f.member_id)) || '';
     const startTime = msOf(f.started_at);
@@ -513,5 +769,6 @@ export const convertPluralSpaceFronts = (fronts: PsFront[], idMap: ReadonlyMap<s
       coConsciousIds: coC.length > 0 ? coC : undefined,
     });
   }
+  applyMoods(built, moods, idMap);
   return built;
 };

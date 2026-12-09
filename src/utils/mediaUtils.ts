@@ -59,7 +59,7 @@ const downloadViaBlobUtil = async (baseDir: string, id: string, url: string): Pr
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        try { downloadTask.cancel(() => {}); } catch {}
+        downloadTask.cancel().catch(e => log.debug('media', e));
         reject(new Error(i18n.t('share.couldNotConnect')));
       }, DOWNLOAD_TIMEOUT_MS);
       downloadTask.then(

@@ -9,7 +9,8 @@ import {useAppStore} from '../../store/appStore';
 import {safePick, isPickerCancel, getPickedFilePath} from '../../utils/safePicker';
 import {readFileText} from '../../utils/fileBytes';
 import {log} from '../../utils/log';
-import {readZipBundle, zipTextOf, isPluralStarBundleData} from '../../import/zipBundle';
+import {readZipBundle, isPluralStarBundleData} from '../../import/zipBundle';
+import {zipText} from '../../import/zipReader';
 import {reloadAll, resetApp} from '../../app/startup/loadAll';
 import type {ImportMode} from '../../import/convert';
 import {isPluralSpaceExport} from '../../import/convert';
@@ -96,9 +97,9 @@ export const BackupSection = ({importMode, confirmOverwrite, progress, restoreEr
           await showBundle();
           return;
         }
-        const inner = zb ? findOurcanaJsonEntry(zb.files) : undefined;
+        const inner = zb ? findOurcanaJsonEntry(zb.zip.names) : undefined;
         if (zb && inner) {
-          try { parsed = JSON.parse(zipTextOf(zb.files[inner])); } catch {}
+          try { parsed = JSON.parse((await zipText(zb.zip, inner)) || ''); } catch {}
           if (parsed) pickedZip = true;
         }
         if (!parsed) {

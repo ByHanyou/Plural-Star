@@ -10,6 +10,7 @@ import {fontScale, tierAccent} from '../../theme';
 import {useTheme} from '../../themeContext';
 import {HistoryEntry, JournalEntry, Member, fmtTime, fmtDur, fmtNum, membersByIds, translateMood, TIER_SHORT_I18N_KEY} from '../../utils';
 import {MemberEvent, MemberSummary, TierDetails, detailsForTier, hasEntry} from '../../history/memberHistory';
+import {entryLocked} from '../../utils/locks';
 
 const CO_TIERS = ['coFront', 'coConscious'] as const;
 const NAME_CAP = 6;
@@ -299,7 +300,7 @@ export const MemberEventRow = ({event, isLast, label, details, color, journalLoc
             {details.note ? <NoteBox text={details.note} /> : null}
           </>
         ) : (
-          <JournalEventBody entry={event.journalEntry} locked={journalLocked || !!event.journalEntry.password} />
+          <JournalEventBody entry={event.journalEntry} locked={journalLocked || entryLocked(event.journalEntry)} />
         )}
       </View>
     </View>

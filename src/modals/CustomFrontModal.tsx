@@ -9,7 +9,7 @@ import {Sheet} from '../components/Sheet';
 import {ColorCarousel} from '../components/ColorCarousel';
 import {fontScale, initialOn} from '../theme';
 import {useTheme} from '../themeContext';
-import {Member, MemberGroup, blankMember, getInitials, sortGroupsForDisplay, normalizeMemberEmoji, toggleId} from '../utils';
+import {Member, MemberGroup, blankMember, getInitials, sortGroupsForDisplay, normalizeMemberProxy, trimMemberProxy, toggleId} from '../utils';
 import {RichText as RichDescription} from '../components/MarkdownRenderer';
 import {RichTextEditor} from '../components/RichTextEditor';
 import {saveAvatarFromUri} from '../utils/mediaUtils';
@@ -55,7 +55,7 @@ export const CustomFrontModal = ({visible, customFront, groups, onSave, onDelete
       {!isNew && !confirmDel && <Btn instant variant="danger" disabled={isFronting} onPress={() => setConfirmDel(true)}>{t('common.delete')}</Btn>}
       {confirmDel && (<><Btn instant variant="danger" onPress={async () => {try {await onDelete(f.id); clearDraft('customFront', draftId); onClose();} catch (e) {reportSaveError(e);}}}>{t('modal.confirmDelete')}</Btn><Btn instant variant="ghost" onPress={() => setConfirmDel(false)}>{t('common.cancel')}</Btn></>)}
       {!confirmDel && <Btn instant variant="ghost" onPress={() => {clearDraft('customFront', draftId); onClose();}}>{t('common.cancel')}</Btn>}
-      {!confirmDel && <Btn instant onPress={async () => {Keyboard.dismiss(); const cur = fRef.current; if (!(cur.name || '').trim()) {Alert.alert(t('modal.nameRequired')); return;} try {await onSave({...cur, isCustomFront: true}); clearDraft('customFront', draftId); onClose();} catch (e) {reportSaveError(e);}}}>{t('common.save')}</Btn>}</>}>
+      {!confirmDel && <Btn instant onPress={async () => {Keyboard.dismiss(); const cur = fRef.current; if (!(cur.name || '').trim()) {Alert.alert(t('modal.nameRequired')); return;} try {await onSave({...cur, isCustomFront: true, proxy: trimMemberProxy(cur.proxy)}); clearDraft('customFront', draftId); onClose();} catch (e) {reportSaveError(e);}}}>{t('common.save')}</Btn>}</>}>
       <View style={{alignItems: 'center', marginBottom: 16}}>
         <TouchableOpacity onPress={pickPfp} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={t('modal.changePfp')}>
           {f.avatar ? (
@@ -93,7 +93,7 @@ export const CustomFrontModal = ({visible, customFront, groups, onSave, onDelete
       </View>
       <RichTextEditor visible={showDescEditor} title={t('modal.descriptionBio')} initialContent={f.description || ''}
         onSave={(html: string) => {set('description', html); setShowDescEditor(false);}} onClose={() => setShowDescEditor(false)} />
-      <Field label={t('modal.emoji')} value={f.emoji || ''} onChange={(v: string) => set('emoji', normalizeMemberEmoji(v))} placeholder={t('modal.emojiPlaceholder')} />
+      <Field label={t('modal.proxy')} value={f.proxy || ''} onChange={(v: string) => set('proxy', normalizeMemberProxy(v))} placeholder={t('modal.proxyPlaceholder')} />
       <Text accessibilityRole="header" style={sectionLabel(T, {marginBottom: 8})}>{t('modal.color')}</Text>
       <ColorCarousel value={f.color} onChange={(v: string) => set('color', v)} />
       <View style={{height: 12}} />

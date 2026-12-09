@@ -52,8 +52,8 @@ const verifyExport = async (tempPath: string, filename: string, expectedSize?: n
 const handOffFile = async (tempPath: string, filename: string): Promise<void> => {
   if (Platform.OS === 'android') {
     try {
-      await ReactNativeBlobUtil.MediaCollection.copyToMediaStore(
-        {name: filename, parentFolder: '', mimeType: mimeFor(filename)},
+      await ReactNativeBlobUtil.media.copyToMediaStore(
+        {name: filename, parentFolder: '', mime: mimeFor(filename)},
         'Download',
         tempPath,
       );

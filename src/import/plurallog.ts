@@ -4,7 +4,8 @@ import {ImportUserError, importErrorText} from './importError';
 import {Member, MemberGroup, HistoryEntry, JournalEntry, ChatChannel, ChatMessage, NoteboardEntry, asRecord, pushTo, uid, truncateRunes} from '../utils';
 import {store, KEYS, chatMsgKey} from '../storage';
 import {safePick, isPickerCancel, getPickedFilePath} from '../utils/safePicker';
-import {readZipBundle, zipEntry, zipTextOf} from './zipBundle';
+import {findZipEntryName} from './zipBundle';
+import {openZipFile, zipText} from './zipReader';
 import {encodeBase64} from '../network/bytes';
 import {saveAvatar} from '../utils/mediaUtils';
 import {parallelMap} from '../utils/concurrency';
@@ -45,21 +46,26 @@ export const handlePluralLogPick = async (ctx: PluralLogCtx) => {
     const [res] = await safePick({type: ['application/zip', '*/*']});
     if (!res) return;
     const path = getPickedFilePath(res);
-    const bundle = await readZipBundle(path, res.uri);
-    const files = bundle.files;
-    const manifestJson = bundle.manifest?.exportJson;
-    const dbName = (manifestJson && zipEntry(files, manifestJson))
+    const zip = await openZipFile(path, res.uri);
+    let manifestJson: string | undefined;
+    const manifestName = findZipEntryName(zip.names, 'manifest.json');
+    if (manifestName) {
+      try {
+        const manifest = asRecord(JSON.parse((await zipText(zip, manifestName)) || ''));
+        if (typeof manifest?.exportJson === 'string') manifestJson = manifest.exportJson;
+      } catch (e) { log.debug('import', e); }
+    }
+    const dbName = (manifestJson && zip.has(manifestJson))
       ? manifestJson
-      : Object.keys(files).find(n => /(^|\/)plurallog_export.*\.json$/i.test(n));
-    const dbBytes = dbName ? zipEntry(files, dbName) : undefined;
+      : zip.names.find(n => /(^|\/)plurallog_export.*\.json$/i.test(n));
     let db: unknown = null;
-    if (dbBytes) {
-      try { db = JSON.parse(zipTextOf(dbBytes)); } catch (e) { log.debug('import', e); }
+    if (dbName) {
+      try { db = JSON.parse((await zipText(zip, dbName)) || ''); } catch (e) { log.debug('import', e); }
     }
     if (!isPluralLogDb(db)) {
       throw new ImportUserError(t('share.plurallogNeedsZip'));
     }
-    setExtPreview({source: 'plurallog', db, files});
+    setExtPreview({source: 'plurallog', db, zip});
     setImportSource('plurallog');
   } catch (e) { if (!isPickerCancel(e)) Alert.alert(t('share.importFailed'), importErrorText(e, t)); }
 };
@@ -70,7 +76,7 @@ export const handlePluralLogConfirm = (ctx: PluralLogCtx) => {
   confirmImport(t, importMode, async () => {
     try {
       const db = extPreview.db;
-      const files = extPreview.files;
+      const zip = extPreview.zip;
       const plMembers = db.members;
       const idMap = new Map<string, string>();
 
@@ -83,12 +89,14 @@ export const handlePluralLogConfirm = (ctx: PluralLogCtx) => {
         const merged: Member[] = [...existing];
         plMembers.forEach(m => {
           if (!m || !m.id) return;
+          const desc = String(m.description || '').trim();
+          const profile = String(m.profileMarkdown || '').trim();
           mergeForeignMember(merged, idMap, 'pl:' + String(m.id), {
             name: (m.name && String(m.name).trim()) || t('share.unnamedMember'),
             pronouns: String(m.pronouns || ''),
             role: String(m.role || ''),
             color: argbToHex(m.color),
-            description: String(m.description || m.profileMarkdown || ''),
+            description: desc && profile && desc !== profile ? `${desc}\n\n${profile}` : desc || profile,
             archived: !!m.archived,
             ...(m.parentMemberId ? {isFacet: true} : {}),
           });
@@ -98,16 +106,18 @@ export const handlePluralLogConfirm = (ctx: PluralLogCtx) => {
         if (extSel.avatars) {
           const withAvatar = plMembers.flatMap(m => {
             const localId = idMap.get(String(m.id));
-            const bytes = m.profileImagePath ? zipEntry(files, `stored_media/${baseName(m.profileImagePath)}`) : undefined;
-            return localId && bytes ? [{localId, bytes}] : [];
+            const entry = m.profileImagePath ? `stored_media/${baseName(m.profileImagePath)}` : '';
+            return localId && entry && zip.has(entry) ? [{localId, entry}] : [];
           });
           if (withAvatar.length > 0) {
             setRestoreProgress(t('share.progressAvatars'));
             const saved = new Map<string, string>();
-            await parallelMap(withAvatar, async ({localId, bytes}) => {
+            await parallelMap(withAvatar, async ({localId, entry}) => {
+              const bytes = await zip.read(entry);
+              if (!bytes || bytes.length === 0) return;
               const uri = await saveAvatar(localId, encodeBase64(bytes));
               if (uri) saved.set(localId, uri);
-            }, 4, (done, total) => setRestoreProgress(t('share.progressAvatarsN', {done, total})));
+            }, 3, (done, total) => setRestoreProgress(t('share.progressAvatarsN', {done, total})));
             if (saved.size > 0) {
               const cur = await getStoredMembers();
               await store.set(KEYS.members, mergeMediaIntoMembers(cur, 'avatar', saved));

@@ -26,8 +26,9 @@ import {MailboxScreen} from './MailboxScreen';
 import {WhiteboardScreen} from './WhiteboardScreen';
 import {ColorsScreen} from './ColorsScreen';
 import {NetworkScreen} from './NetworkScreen';
+import {ModManagerScreen} from './ModManagerScreen';
 
-type HubTile = 'share' | 'retroHistory' | 'statistics' | 'chat' | 'customFields' | 'systemManager' | 'archive' | 'polls' | 'systemMap' | 'mailbox' | 'network' | 'whiteboard' | 'colors' | 'planner' | 'discord' | 'credits' | 'supportPS';
+type HubTile = 'share' | 'retroHistory' | 'statistics' | 'chat' | 'customFields' | 'systemManager' | 'archive' | 'polls' | 'systemMap' | 'mailbox' | 'network' | 'whiteboard' | 'colors' | 'planner' | 'discord' | 'credits' | 'supportPS' | 'modManager';
 
 type TileDrag = {id: string; dx: number; dy: number; from: number; target: number};
 
@@ -36,7 +37,7 @@ const SINGLET_HIDDEN_TILES: ReadonlySet<HubTile> = new Set<HubTile>(['chat', 'sy
 const EXTERNAL_TILES: Partial<Record<HubTile, string>> = {discord: DISCORD_URL, supportPS: SUPPORT_URL};
 
 const HUB_ORDER_KEY = 'ps.hubTileOrder';
-const DEFAULT_TILE_ORDER: HubTile[] = ['planner', 'retroHistory', 'statistics', 'chat', 'mailbox', 'whiteboard', 'colors', 'network', 'polls', 'systemMap', 'customFields', 'systemManager', 'archive', 'share', 'credits', 'discord', 'supportPS'];
+const DEFAULT_TILE_ORDER: HubTile[] = ['planner', 'retroHistory', 'statistics', 'chat', 'mailbox', 'whiteboard', 'colors', 'network', 'polls', 'systemMap', 'customFields', 'systemManager', 'archive', 'share', 'credits', 'discord', 'supportPS', 'modManager'];
 
 const mergeTileOrder = (saved: string[], defaults: HubTile[]): HubTile[] => {
   const valid = saved.filter(id => (defaults as string[]).includes(id)) as HubTile[];
@@ -63,6 +64,7 @@ const MemoMailboxScreen = React.memo(MailboxScreen);
 const MemoWhiteboardScreen = React.memo(WhiteboardScreen);
 const MemoColorsScreen = React.memo(ColorsScreen);
 const MemoNetworkScreen = React.memo(NetworkScreen);
+const MemoModManagerScreen = React.memo(ModManagerScreen);
 
 const TileFrame = ({title, onBack, right, children}: {title: string; onBack: () => void; right?: React.ReactNode; children: React.ReactNode}) => {
   const T = useTheme();
@@ -152,12 +154,12 @@ export const HubScreen = ({singlet = false, selfId}: Props) => {
     switch (tile) {
       case 'share': return {title: t('hub.importExport'), body: <MemoShareScreen />};
       case 'statistics': return {title: t('hub.statistics'), body: <MemoStatsScreen singlet={singlet} selfId={selfId} />};
-      case 'chat': return {title: t('hub.systemChat'), body: <MemoChatScreen onMentionPress={openMemberById} />};
       case 'customFields': return {title: t('customFields.title'), body: <MemoCustomFieldsScreen />};
       case 'systemManager': return {title: t('systemManager.title'), body: <MemoSystemManagerScreen onViewMember={openMemberById} />};
       case 'archive': return {title: t('hub.archive'), body: <MemoMembersScreen archiveOnly />};
       case 'polls': return {title: t('polls.title'), body: <MemoPollsScreen />};
       case 'network': return {title: t('network.title'), body: <MemoNetworkScreen />};
+      case 'modManager': return {title: t('hub.modManager'), body: <MemoModManagerScreen />};
       case 'systemMap': return {
         title: t('systemMap.title'),
         right: <Text style={{fontSize: fs(11), color: T.dim}} numberOfLines={1} maxFontSizeMultiplier={1.2}>{t('systemMap.relationships', {count: systemMapRelCount})}</Text>,
@@ -187,6 +189,7 @@ export const HubScreen = ({singlet = false, selfId}: Props) => {
 
   const bareTile = (tile: HubTile): React.ReactNode => {
     switch (tile) {
+      case 'chat': return <MemoChatScreen onMentionPress={openMemberById} />;
       case 'mailbox': return <MemoMailboxScreen onBack={closeTile} />;
       case 'whiteboard': return <MemoWhiteboardScreen onBack={closeTile} />;
       case 'planner': return <PlannerScreen onBack={closeTile} />;
@@ -276,6 +279,7 @@ export const HubScreen = ({singlet = false, selfId}: Props) => {
     {id: 'credits', icon: '✦', label: t('hub.credits')},
     {id: 'discord', icon: '💬', label: t('hub.discord')},
     {id: 'supportPS', icon: '☕', label: t('hub.supportPS')},
+    {id: 'modManager', icon: '💽', label: t('hub.modManager')},
   ];
   const tiles = singlet ? allTiles.filter(tile => !SINGLET_HIDDEN_TILES.has(tile.id)) : allTiles;
 

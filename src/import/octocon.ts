@@ -25,7 +25,6 @@ export const importOctocon = async (rawData: OcExport, ctx: RestoreCtx) => {
       mergeForeignMember(merged, idMap, String(a.id), {
         name: (a.name && String(a.name).trim()) || t('share.unnamedMember'),
         pronouns: String(a.pronouns || ''),
-        role: '',
         color: normHex(a.color),
         description: String(a.description || ''),
       });

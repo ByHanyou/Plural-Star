@@ -50,7 +50,7 @@ const transport: CloudTransport = {
     for (const k in h) out[String(k).toLowerCase()] = String(h[k]);
     let bodyBase64 = '';
     try {
-      bodyBase64 = res.base64() || '';
+      bodyBase64 = (await res.base64()) || '';
     } catch (e) {
       log.debug('cloud', e);
     }

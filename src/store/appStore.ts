@@ -45,6 +45,7 @@ type AppStore = AppData & {
   loaded: boolean;
   setLoaded: (v: boolean) => void;
   lastKnownLocation: string | undefined;
+  lastLocationGps: boolean;
   setSystem: (v: SystemInfo) => void;
   setMembers: (v: Member[]) => void;
   setFront: (v: FrontState | null) => void;
@@ -62,6 +63,7 @@ type AppStore = AppData & {
   setMedical: (v: MedicalData) => void;
   setPlanner: (v: PlannerData) => void;
   setLastKnownLocation: (v: string | undefined) => void;
+  setLastLocationGps: (v: boolean) => void;
   resetData: () => void;
 };
 
@@ -70,6 +72,7 @@ export const useAppStore = create<AppStore>()(set => ({
   loaded: false,
   setLoaded: v => set({loaded: v}),
   lastKnownLocation: undefined,
+  lastLocationGps: false,
   setSystem: v => set({system: v}),
   setMembers: v => set({members: v}),
   setFront: v => set({front: v}),
@@ -87,5 +90,6 @@ export const useAppStore = create<AppStore>()(set => ({
   setMedical: v => set({medical: v}),
   setPlanner: v => set({planner: v}),
   setLastKnownLocation: v => set({lastKnownLocation: v}),
+  setLastLocationGps: v => set({lastLocationGps: v}),
   resetData: () => set(EMPTY_DATA),
 }));

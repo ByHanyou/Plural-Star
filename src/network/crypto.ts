@@ -28,7 +28,8 @@ export const sealMessage = (
   message: NetMessage,
   subId?: string,
 ): string => {
-  const plaintext = decodeUTF8(JSON.stringify(subId ? {...message, dev: subId} : message));
+  const stamped = {...message, ...(subId ? {dev: subId} : {}), mid: encodeBase64(nacl.randomBytes(12)), sentAt: Date.now()};
+  const plaintext = decodeUTF8(JSON.stringify(stamped));
   const nonce = nacl.randomBytes(nacl.box.nonceLength);
   const ct = nacl.box(plaintext, nonce, recipientBoxPublicKey, self.boxSecretKey);
   const sig = nacl.sign.detached(concatBytes(nonce, ct), self.edSecretKey);
@@ -46,6 +47,7 @@ export interface OpenedMessage {
   sender: FriendIdentity;
   message: NetMessage;
   dev?: string;
+  stamp?: { mid: string; sentAt: number };
 }
 
 export const openMessage = (
@@ -103,10 +105,13 @@ export const openMessage = (
   }
   const message = asRecord(body);
   if (!message) return null;
+  const { mid, sentAt, ...rest } = message;
+  const stamp = typeof mid === 'string' && typeof sentAt === 'number' && Number.isSafeInteger(sentAt) ? { mid, sentAt } : undefined;
 
   return {
     sender: { peerId: derivedPeerId, edPublicKey: edPub, boxPublicKey: boxPub },
-    message: message as NetMessage,
+    message: rest as NetMessage,
     dev: typeof message.dev === 'string' ? message.dev : undefined,
+    ...(stamp ? { stamp } : {}),
   };
 };

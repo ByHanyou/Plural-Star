@@ -71,7 +71,6 @@ i18n
     lng: i18nCode(getDeviceLanguage()),
     fallbackLng: 'en',
     interpolation: {escapeValue: false},
-    compatibilityJSON: 'v4',
     postProcess: ['terminology'],
   })
   .catch(e => logError('i18n', e));
