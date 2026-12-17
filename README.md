@@ -24,8 +24,8 @@
 </p>
 
 <p align="center">
-  <a href="https://www.buymeacoffee.com/PluralStar">
-    <img src="https://img.buymeacoffee.com/button-api/?text=Support+PS&amp;emoji=%E2%98%95&amp;slug=PluralStar&amp;button_colour=151929&amp;font_colour=ffffff&amp;font_family=Cookie&amp;outline_colour=ffffff&amp;coffee_colour=FFDD00" alt="Support Plural Star on Buy Me a Coffee" />
+  <a href="https://donate.sparklecat.dev">
+    <img src="https://img.shields.io/badge/Plural%20Star-Donate-DAA520?style=for-the-badge" alt="Donate to Plural Star" />
   </a>
   &nbsp;
   <a href="https://discord.gg/ayEVpKEXCr">
@@ -235,8 +235,8 @@ This software is free and open source. You are free to use, modify, and distribu
 
 Plural Star is free, always. If it's been useful to you, a contribution helps cover Play Store fees and development time.
 
-<a href="https://www.buymeacoffee.com/PluralStar">
-  <img src="https://img.buymeacoffee.com/button-api/?text=Support+PS&amp;emoji=%E2%98%95&amp;slug=PluralStar&amp;button_colour=151929&amp;font_colour=ffffff&amp;font_family=Cookie&amp;outline_colour=ffffff&amp;coffee_colour=FFDD00" alt="Support Plural Star on Buy Me a Coffee" />
+<a href="https://donate.sparklecat.dev">
+  <img src="https://img.shields.io/badge/Plural%20Star-Donate-DAA520?style=for-the-badge" alt="Donate to Plural Star" />
 </a>
 
 ---
