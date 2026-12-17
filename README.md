@@ -243,5 +243,6 @@ Plural Star is free, always. If it's been useful to you, a contribution helps co
 
 ## Contact
 
-**The Hanyou System**  
-[Discord](https://discord.gg/ayEVpKEXCr) · [r/PluralStar](https://www.reddit.com/r/PluralStar/) · [GitHub Issues](https://github.com/ByHanyou/Plural-Star/issues)
+**sparklecatdev**
+
+[Discord](https://discord.gg/ayEVpKEXCr) · [GitHub Issues](https://github.com/ByHanyou/Plural-Star/issues)
