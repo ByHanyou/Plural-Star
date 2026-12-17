@@ -4,6 +4,7 @@ import {argon2idAsync} from '@noble/hashes/argon2.js';
 import {bytesToHex, hexToBytes, utf8ToBytes} from '@noble/hashes/utils.js';
 import type Argon2 from 'react-native-argon2';
 import {hasLoneSurrogate} from '../cloud/cloudCrypto';
+import {concatBytes, decodeBase64, decodeUTF8, encodeBase64, encodeUTF8} from '../network/bytes';
 import {parseSecretHash} from './locks';
 
 export const SECRET_KDF = {m: 19456, t: 2, p: 1} as const;
@@ -14,6 +15,9 @@ const CHECK_SECRET = 'Plural Star lock check ✦ 2026';
 const CHECK_SALT_HEX = '506c7572616c537461724c6f636b2131';
 const CHECK_HASH_HEX = '26bd6eb249a05687a86814f37334acc597fae2c29ec652cd4c0fd71397a7b4ed';
 const NATIVE_TIMEOUT_MS = 20000;
+const SEALED_FORMAT = /^argon2id:(\d{1,6}):(\d{1,2}):(\d):([0-9a-f]{32}):([A-Za-z0-9+/]+={0,2})$/;
+const SEAL_LABEL = 'Plural Star sealed entry';
+const SEAL_NONCE_LABEL = 'Plural Star sealed nonce';
 
 type KdfParams = {m: number; t: number; p: number};
 
@@ -86,3 +90,33 @@ export const migrateSecret = async (hash?: string, legacy?: string): Promise<str
 
 export const nextSecretHash = async (on: boolean, typed: string, hash?: string, legacy?: string): Promise<string | undefined> =>
   !on ? undefined : typed ? hashSecret(typed) : migrateSecret(hash, legacy);
+
+const sealKey = (hash: Uint8Array): Uint8Array =>
+  nacl.hash(concatBytes(utf8ToBytes(SEAL_LABEL), hash)).subarray(0, nacl.secretbox.keyLength);
+
+export const sealWithSecretHash = (stored: string | undefined, text: string): string | undefined => {
+  const parts = parseSecretHash(stored);
+  if (!parts) return undefined;
+  const key = sealKey(hexToBytes(parts.hash));
+  const plain = decodeUTF8(text);
+  const nonce = nacl.hash(concatBytes(utf8ToBytes(SEAL_NONCE_LABEL), key, plain)).subarray(0, nacl.secretbox.nonceLength);
+  const box = nacl.secretbox(plain, nonce, key);
+  return ['argon2id', parts.m, parts.t, parts.p, parts.salt, encodeBase64(concatBytes(nonce, box))].join(':');
+};
+
+export const openWithSecret = async (secret: string, sealed: string | undefined): Promise<string | null> => {
+  const match = sealed ? SEALED_FORMAT.exec(sealed) : null;
+  if (!match) return null;
+  const params = {m: Number(match[1]), t: Number(match[2]), p: Number(match[3])};
+  if (params.p < 1 || params.p > 4 || params.t < 1 || params.t > 10 || params.m < 8 * params.p || params.m > 65536) return null;
+  try {
+    const raw = decodeBase64(match[5]);
+    const nonceLength = nacl.secretbox.nonceLength;
+    if (raw.length < nonceLength + nacl.secretbox.overheadLength) return null;
+    const key = sealKey(await derive(secret, hexToBytes(match[4]), params));
+    const opened = nacl.secretbox.open(raw.subarray(nonceLength), raw.subarray(0, nonceLength), key);
+    return opened ? encodeUTF8(opened) : null;
+  } catch {
+    return null;
+  }
+};

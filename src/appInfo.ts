@@ -12,3 +12,8 @@ export const CREDITS: {name: string; roleKey: string; url: string}[] = [
 
 export const DISCORD_URL = 'https://discord.gg/ayEVpKEXCr';
 export const SUPPORT_URL = 'https://www.buymeacoffee.com/PluralStar';
+
+export const SUPPORT_LINKS: {labelKey: string; url: string}[] = [
+  {labelKey: 'hub.supportOriginalDev', url: SUPPORT_URL},
+  {labelKey: 'hub.supportNewDev', url: 'https://donate.sparklecat.dev'},
+];

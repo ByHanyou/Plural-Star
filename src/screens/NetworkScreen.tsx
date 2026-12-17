@@ -16,6 +16,7 @@ import {confirmSteps} from '../utils/confirmSteps';
 import {store} from '../storage';
 import {useNetwork} from '../network/useNetwork';
 import {NetworkManager} from '../network/NetworkManager';
+import {enteredCodeKind} from '../network/pairing';
 import {Friend, PRIVACY_BUCKETS_KEY, MirrorFeature} from '../network/types';
 import {friendNotifyLevel, isAcceptedFriend} from '../network/friendState';
 import {Bucket, BUCKET_ROWS, newBucket, normalizeBuckets, copyBucket, splitKinds, featureLabel, scopeSummary} from '../network/buckets';
@@ -150,6 +151,7 @@ export const NetworkScreen = () => {
       } catch (e) {
         const msg = errorMessage(e).toLowerCase();
         const sync = kind === 'device';
+        if (msg.includes('outdated app')) throw new Error(t('network.codeFromOldApp'));
         if (msg.includes('own')) throw new Error(t(sync ? 'network.ownSyncCode' : 'network.ownCode'));
         if (msg.includes('not found') || msg.includes('expired')) throw new Error(t('network.notFound'));
         if (msg.includes('timed out') || msg.includes('network request failed') || msg.includes('not connected')) throw new Error(t('network.publishFailed'));
@@ -160,6 +162,11 @@ export const NetworkScreen = () => {
 
   const onEnter = (kind: PairKind, value: string, clear: () => void) => {
     if (!value.trim()) return;
+    const entered = enteredCodeKind(value);
+    if (entered && entered !== kind) {
+      Alert.alert(t('network.errorTitle'), t(entered === 'device' ? 'network.syncCodeOnFriends' : 'network.friendCodeOnSync'));
+      return;
+    }
     if (cloudBlocksSync(kind)) return;
     if (kind === 'device') {
       Alert.alert(t('network.syncDirectionTitle'), t('network.syncDirectionMsg'), [

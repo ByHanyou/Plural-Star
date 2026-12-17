@@ -19,6 +19,7 @@ import {JournalModal} from '../modals/JournalModal';
 import {HistoryScreen} from './HistoryScreen';
 import {PasswordDialog} from '../components/PasswordDialog';
 import {reportSaveError} from '../utils/saveError';
+import {openWithSecret} from '../utils/secrets';
 import {MirrorJournalRow, MirrorMemberRow, MirrorNothing, MirrorPlanner, MirrorWhiteboard} from './mirror/MirrorParts';
 
 interface Props {
@@ -54,6 +55,7 @@ export const MirrorScreen = ({visible, peerId, displayName, feature, onClose}: P
   const [unlockFor, setUnlockFor] = useState<JournalEntry | null>(null);
   const [pwInput, setPwInput] = useState('');
   const [pwError, setPwError] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -84,8 +86,8 @@ export const MirrorScreen = ({visible, peerId, displayName, feature, onClose}: P
   const status = statusLine();
 
   const openJournalEntry = (e: JournalEntry) => {
-    if (e.locked) return;
-    if (e.password) {
+    if (e.locked && !e.sealedBody) return;
+    if (e.password || e.sealedBody) {
       setPwInput('');
       setPwError(false);
       setUnlockFor(e);
@@ -94,11 +96,15 @@ export const MirrorScreen = ({visible, peerId, displayName, feature, onClose}: P
     }
   };
 
-  const tryUnlock = () => {
-    if (unlockFor && pwInput === unlockFor.password) {
-      const e = unlockFor;
+  const tryUnlock = async () => {
+    const e = unlockFor;
+    if (!e || checking) return;
+    setChecking(true);
+    const body = e.sealedBody ? await openWithSecret(pwInput, e.sealedBody) : pwInput === e.password ? e.body : null;
+    setChecking(false);
+    if (body !== null) {
       setUnlockFor(null);
-      setViewEntry(e);
+      setViewEntry({...e, body});
     } else {
       setPwError(true);
       AccessibilityInfo.announceForAccessibility(t('journal.incorrectPassword'));

@@ -15,6 +15,7 @@ import type {
 } from '../../utils';
 import { CLOUD_MEDIA_MARK } from '../../cloud/cloudKeys';
 import { entryLocked } from '../../utils/locks';
+import { sealWithSecretHash } from '../../utils/secrets';
 import { allowedCustomFrontIdsFor, allowedFacetIdsFor, effectiveScope, EffectiveScope, frontVisibilityFor } from '../frontShare';
 import {
   MirrorFeature,
@@ -328,7 +329,7 @@ const buildJournal = async (src: MirrorSource, scope: EffectiveScope): Promise<M
   const shared = list
     .filter((e): e is JournalEntry => !!e && (scope.mode === 'all' || scope.ids.has(e.id)))
     .filter(e => !(Array.isArray(e.authorIds) && e.authorIds.some(id => privateIds.has(id))))
-    .map(e => (entryLocked(e) ? {...e, body: '', password: undefined, passwordHash: undefined, locked: true} : e));
+    .map(e => (entryLocked(e) ? {...e, body: '', password: undefined, passwordHash: undefined, locked: true, sealedBody: sealWithSecretHash(e.passwordHash, e.body || '')} : e));
   return {payload: shared, media: [], gifSrc: none()};
 };
 

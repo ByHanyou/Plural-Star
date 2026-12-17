@@ -53,13 +53,14 @@ export const MirrorJournalRow = ({item, onPress}: {item: JournalEntry; onPress: 
   const fs = fontScale(T);
   const {t} = useTranslation();
   const tags = item.hashtags || [];
+  const closed = !!item.locked && !item.sealedBody;
   return (
     <TouchableOpacity
       onPress={onPress}
-      disabled={!!item.locked}
+      disabled={closed}
       activeOpacity={0.7}
       accessibilityRole="button"
-      accessibilityState={{disabled: !!item.locked}}
+      accessibilityState={{disabled: closed}}
       accessibilityLabel={[item.title || t('common.untitled'), item.pinned ? t('noteboard.pinned') : null, entryLocked(item) ? t('journal.locked') : null, fmtTime(item.timestamp)].filter(Boolean).join(', ')}
       style={{paddingVertical: 10, borderTopWidth: 1, borderTopColor: T.border}}>
       <Text style={{fontSize: fs(14), fontWeight: '600', color: T.text}} numberOfLines={1}>

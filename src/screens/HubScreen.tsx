@@ -8,7 +8,7 @@ import {logError} from '../utils/log';
 import {fontScale} from '../theme';
 import {useTheme} from '../themeContext';
 import {useAppStore} from '../store/appStore';
-import {CREDITS, DISCORD_URL, SUPPORT_URL, clamp} from '../utils';
+import {CREDITS, DISCORD_URL, SUPPORT_LINKS, clamp} from '../utils';
 import {PlannerScreen} from './PlannerScreen';
 import {tileTitle} from '../components/controls';
 import {BackHeader} from '../components/BackHeader';
@@ -34,7 +34,7 @@ type TileDrag = {id: string; dx: number; dy: number; from: number; target: numbe
 
 const SINGLET_HIDDEN_TILES: ReadonlySet<HubTile> = new Set<HubTile>(['chat', 'systemManager', 'customFields', 'polls', 'archive', 'systemMap', 'mailbox']);
 
-const EXTERNAL_TILES: Partial<Record<HubTile, string>> = {discord: DISCORD_URL, supportPS: SUPPORT_URL};
+const EXTERNAL_TILES: Partial<Record<HubTile, string>> = {discord: DISCORD_URL};
 
 const HUB_ORDER_KEY = 'ps.hubTileOrder';
 const DEFAULT_TILE_ORDER: HubTile[] = ['planner', 'retroHistory', 'statistics', 'chat', 'mailbox', 'whiteboard', 'colors', 'network', 'polls', 'systemMap', 'customFields', 'systemManager', 'archive', 'share', 'credits', 'discord', 'supportPS', 'modManager'];
@@ -177,6 +177,21 @@ export const HubScreen = ({singlet = false, selfId}: Props) => {
                   <Text style={{fontSize: fs(13), fontWeight: '600', color: T.text}} numberOfLines={1}>{c.name}</Text>
                   <Text style={{fontSize: fs(11), color: T.dim, marginTop: 2}} numberOfLines={1}>{t(c.roleKey)}</Text>
                 </View>
+                <Text accessibilityElementsHidden importantForAccessibility="no" style={{fontSize: fs(14), color: T.dim, marginLeft: 8}}>↗</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        ),
+      };
+      case 'supportPS': return {
+        title: t('hub.supportPS'),
+        body: (
+          <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 16, paddingBottom: 32}}>
+            {SUPPORT_LINKS.map(s => (
+              <TouchableOpacity key={s.url} onPress={() => openLink(s.url)} activeOpacity={0.7} accessibilityRole="link"
+                style={{flexDirection: 'row', alignItems: 'center', borderRadius: 14, borderWidth: 1, backgroundColor: T.card, borderColor: T.border, padding: 14, marginBottom: 10}}>
+                <Text accessibilityElementsHidden importantForAccessibility="no" style={{fontSize: fs(22), color: T.accent, marginRight: 14}}>✦</Text>
+                <Text style={{flex: 1, fontSize: fs(13), fontWeight: '600', color: T.text}}>{t(s.labelKey)}</Text>
                 <Text accessibilityElementsHidden importantForAccessibility="no" style={{fontSize: fs(14), color: T.dim, marginLeft: 8}}>↗</Text>
               </TouchableOpacity>
             ))}

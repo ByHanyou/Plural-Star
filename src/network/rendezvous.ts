@@ -10,6 +10,7 @@ export type RendezvousKind = 'friend' | 'sync';
 
 const NS_PREFIX_FRIEND = 'psf2:';
 const NS_PREFIX_SYNC = 'pss2:';
+const OLD_NS_PREFIX_FRIEND = 'psf:';
 const KEY_PREFIX_FRIEND = 'psf2-key:';
 const KEY_PREFIX_SYNC = 'pss2-key:';
 
@@ -17,6 +18,9 @@ const codeDigest = (prefix: string, code: string): Uint8Array => nacl.hash(decod
 
 export const rendezvousNamespace = (code: string, kind: RendezvousKind = 'friend'): string =>
   bytesToHex(codeDigest(kind === 'sync' ? NS_PREFIX_SYNC : NS_PREFIX_FRIEND, code).subarray(0, 32));
+
+export const oldFriendNamespace = (code: string): string =>
+  bytesToHex(codeDigest(OLD_NS_PREFIX_FRIEND, code).subarray(0, 32));
 
 const recordKey = (code: string, kind: RendezvousKind): Uint8Array =>
   codeDigest(kind === 'sync' ? KEY_PREFIX_SYNC : KEY_PREFIX_FRIEND, code).subarray(0, nacl.secretbox.keyLength);

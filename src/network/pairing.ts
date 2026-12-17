@@ -5,7 +5,7 @@ import type { PlatformAdapter } from './adapters';
 import type { Connection } from './connection';
 import type { FriendStore, LinkKind } from './friends';
 import type { FriendIdentity, Identity } from './identity';
-import { makeRendezvousRecord, openRendezvousRecord, rendezvousNamespace } from './rendezvous';
+import { makeRendezvousRecord, oldFriendNamespace, openRendezvousRecord, rendezvousNamespace } from './rendezvous';
 import type { RendezvousKind } from './rendezvous';
 import { Friend, NetMessage, PROTO_VERSION, RENDEZVOUS_TTL_SECONDS } from './types';
 import { isAcceptedDevice, isAcceptedFriend } from './friendState';
@@ -28,6 +28,25 @@ const generateSyncCode = (): string =>
   `${randomCodeGroup(5)}-${randomCodeGroup(5)}-${randomCodeGroup(5)}-${randomCodeGroup(5)}`;
 const rendezvousKind = (kind: LinkKind): RendezvousKind => (kind === 'device' ? 'sync' : 'friend');
 const namespaceFor = (code: string, kind: LinkKind): string => rendezvousNamespace(code, rendezvousKind(kind));
+
+const CODE_JUNK = /[\s\p{Dash}\p{Default_Ignorable_Code_Point}]/gu;
+const GROUP_SIZE: Record<LinkKind, number> = { friend: 4, device: 5 };
+const codeChars = (raw: string): string => (raw || '').toUpperCase().replace(CODE_JUNK, '');
+const codeKindOf = (chars: string): LinkKind | null => {
+  if (!chars.split('').every(ch => CODE_ALPHABET.includes(ch))) return null;
+  if (chars.length === GROUP_SIZE.friend * 3) return 'friend';
+  if (chars.length === GROUP_SIZE.device * 4) return 'device';
+  return null;
+};
+export const enteredCodeKind = (raw: string): LinkKind | null => codeKindOf(codeChars(raw));
+const cleanCode = (raw: string): string => {
+  const chars = codeChars(raw);
+  const kind = codeKindOf(chars);
+  if (!kind) return chars;
+  const groups: string[] = [];
+  for (let i = 0; i < chars.length; i += GROUP_SIZE[kind]) groups.push(chars.slice(i, i + GROUP_SIZE[kind]));
+  return groups.join('-');
+};
 
 export interface ActiveCode {
   code: string;
@@ -106,12 +125,15 @@ export class Pairing {
   async enterCode(theirCode: string, kind: LinkKind, role?: 'source' | 'target'): Promise<void> {
     const self = this.deps.identity();
     if (!self || !this.deps.conn.hasClient()) throw new Error('network not connected');
-    const code = (theirCode || '').trim();
+    const code = cleanCode(theirCode);
     if (!code) throw new Error('empty code');
 
     const namespace = namespaceFor(code, kind);
     const record = await this.deps.conn.rendezvousLookup(namespace);
-    if (!record) throw new Error('code not found or expired');
+    if (!record) {
+      if (kind === 'friend' && await this.oldAppFiledCode(code)) throw new Error('code is from an outdated app');
+      throw new Error('code not found or expired');
+    }
     const id = openRendezvousRecord(record, code, rendezvousKind(kind));
     if (!id) throw new Error('invalid record');
     if (id.peerId === self.peerId) {
@@ -141,6 +163,15 @@ export class Pairing {
         const merged = friends.find(id.peerId);
         if (merged) this.deps.onDeviceLinkAccepted(merged);
       }
+    }
+  }
+
+  private async oldAppFiledCode(code: string): Promise<boolean> {
+    try {
+      return !!(await this.deps.conn.rendezvousLookup(oldFriendNamespace(code)));
+    } catch (e) {
+      log.debug('network', e);
+      return false;
     }
   }
 

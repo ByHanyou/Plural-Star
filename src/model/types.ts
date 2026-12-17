@@ -258,6 +258,7 @@ export interface JournalEntry {
   password?: string;
   passwordHash?: string;
   locked?: boolean;
+  sealedBody?: string;
   timestamp: number;
   pinned?: boolean;
 }
